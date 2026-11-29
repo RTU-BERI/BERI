@@ -1,6 +1,6 @@
 # BERI API — current public contracts
 
-Updated 2026-11-20 against develop `9bf42db47f76b848e883f285ffd0caf67ce0c8b7` (merged PR #8–17). Category validation from S1 is merged in #14, inspections/replacement in #17. The S2-P6 frontend consumes these contracts and the issue contract from open PR #19. Their combined live verification is recorded in [S2-P6 report](s2-p6-report.md).
+Updated 2026-11-29 against develop `712be30508773a4da29d9d516aeaab27f640f5c3` (merged PR #8–18). Booking/expiry, customer/employee booking APIs, pre-issue inspection and Desktop customer UI are merged. PR #19 adds BERI-301-C issuance below; both contracts are retained. Historical test results do not constitute a new integration run.
 
 | Method | Path | Current contract |
 |---|---|---|
@@ -81,7 +81,7 @@ inspection history. See [merged PR #11](https://github.com/RTU-BERI/BERI/pull/11
 [Admin code](../backend/apps/catalog/admin.py) and
 [history tests](../backend/apps/catalog/test_admin_history.py). The former local
 S1-P3 plan/report are not present in this Git tree; their content is not invented here. No public product,
-tariff or component write API is added. Booking creation/expiry and the customer/employee booking APIs are merged in PR #15/#16. Rental issuance/return and payment APIs remain future work.
+tariff or component write API is added. Booking creation/expiry and the customer/employee booking APIs are merged in PR #15/#16. Rental issuance is added by PR #19 in S2-P5 below; return and payment APIs remain future work.
 
 ## Category integration context (PR #6)
 
@@ -200,7 +200,7 @@ The current README describes PostgreSQL setup. Do not substitute SQLite for thes
 
 ## S2-P4 pre-issue inspections and replacement
 
-These endpoints are merged in PR #17, BERI-301-A/B.
+These BERI-301-A/B endpoints are merged in PR #17.
 Session authentication and CSRF remain enabled. An active Account of employee
 type AND an Employee profile in the booking's stored pickup point are required.
 Staff/superuser flags never bypass Employee or point checks. API code does not
@@ -274,7 +274,7 @@ within the approved aggregate bound. No penalty/debt is inferred from a problem.
 Successful POST returns200 with inspection (explicit history fields/problems),
 reservation_id/status, initial/assigned_product_item_id, assignment_id, sequence_no.
 Inspection timestamps/actor/type/parent are server-owned. customer_confirmed_at
-remains null, no Rental or issuance is created. The first inspection freezes the
+remains null. Inspection/replacement does not create Rental; issuance is a separate operation below. The first inspection freezes the
 existing product's component set via canonical guards.
 
 One immutable observation per current assignment: same employee and exact same
@@ -342,3 +342,114 @@ retried. After a conflict or an unknown result, only a GET refresh re-enables
 actions. A recorded healthy inspection or fulfilled booking is reconciled from
 history rather than replaying the write. HTTP 400, 401/403, 404, 409 and network
 failures have explicit Russian messages. No server contract changes are made.
+
+## S2-P5 rental start (BERI-301-C)
+
+`POST /api/employee/reservations/{uuid}/issue/` (`rental-start`). Request:
+
+```json
+{"expected_assignment_id": 17}
+```
+
+The ID comes from GET inspections. Standard DRF positive BIGINT validation applies.
+Unknown/server fields (payment_method_id, employee_id, tariff_id, status, timestamps)
+are 400. Retain the original assignment ID for retry after fulfillment.
+
+Requires an active employee Account, Employee profile in the stored PV and all of:
+`rentals.add_rental`, `reservations.change_reservation`,
+`reservations.change_reservationitemassignment`, `inventory.change_productitem`.
+Staff is not required; superuser cannot bypass Employee/PV scope. Existing session
+and CSRF behavior is preserved; no new authentication or demo launch mode is added.
+
+Admission: active customer Account of type customer, active unexpired booking after
+waiting locks, current open assignment,
+reserved item with consistent PV/location/history and no active Rental, one positive
+current pre_issue Inspection without problems, no open customer Debt, own default/
+active/confirmed PaymentMethod passing existing model validation, and a tariff
+covering the final event time. Issuance neither verifies a bank card nor inspects
+an ID prefix, DEBUG, client address or database infrastructure.
+
+Atomically: insert Rental(active) with actual item/employee/payment/tariff/rate and
+started_at=T; set Reservation fulfilled/completed_at=T; close current Assignment
+released_at=T; set Item rented. Earlier history and Inspection are unchanged.
+ended_at, ended_by_employee and final_amount remain null.
+
+Response is one Rental object with exactly: id, reservation_id, product_item_id,
+status, started_at, started_by_employee_id, tariff_id, hourly_rate_applied.
+UUIDs are strings, item/tariff/employee IDs are integers, rate is a Decimal string.
+No payment identifier or customer phone is exposed. First success 201; exact replay
+by the same employee and assignment 200; incompatible replay 409. Replay still checks
+access but does not rerun TTL, current payment/debt/tariff admission or _locked_booking.
+
+Errors: 400 invalid input; 403 access/CSRF; 404 absent/foreign-PV booking; 409 lifecycle,
+assignment, inspection, debt, payment, tariff or busy/conflicting operation.
+Existing DRF field-error/detail conventions remain; auth's envelope is unchanged.
+Failure does not extend/cancel a booking or partially issue an item.
+
+The existing _source Product/PV locks protect the Rental existence precheck.
+Replay then locks Reservation and returns without taking Item afterward. New issue
+locks Customer before Item, then Reservation/Assignments/location through
+_locked_booking, PaymentMethod and Tariff. Time and permissions are rechecked after
+all waiting locks. If the selected tariff expired while waiting, 409 allows refresh/
+retry. Tariff.save's existing history guard remains intact. Future debt/default
+writers must take Customer before financial rows to protect the absence predicate.
+
+Test data only: `python manage.py create_test_payment_method CLIENT_UUID` uses DEBUG
+for the command, generates a test identifier and refuses to replace an existing
+default (returns its ID without changes). No PAN/CVV, provider verification or
+public payment creation endpoint is added. The issue service accepts any otherwise
+valid PaymentMethod, including a future provider-created record.
+
+MVP limit: the employee confirms physical handover. Separate customer confirmation
+is not implemented; customer_confirmed_at is not populated and NULL does not block
+issuance. Return, billing, Payment/Debt writes and Frontend are outside this task.
+
+## Reservations contract consumed by S2-P3 (2026-11-19)
+
+Originally inspected on 2026-11-18 in PR #15/#16. On 2026-11-19 both are merged;
+reservation routes, serializers and views were compared with develop `9bf42db47f76b848e883f285ffd0caf67ce0c8b7`
+and match the contract below. This is a source comparison, not a live test.
+Backend files are inherited unchanged from develop.
+
+| Operation | Success |
+|---|---|
+| `GET /api/reservations/` | 200, array of the current customer's own reservations |
+| `POST /api/reservations/` | 201, reservation, including an idempotent retry |
+| `POST /api/reservations/{uuid}/cancel/` | 204, empty body |
+
+Create JSON is exactly `product_id` (positive integer), `pickup_point_id`
+(positive integer), `request_id` (UUID string). Backend chooses the physical
+item. One operation retains its UUID for network/5xx/invalid-response retries;
+only an explicitly new operation gets a new UUID.
+
+Response fields: `id` (UUID), `product_id`, `pickup_point_id`,
+`assigned_product_item_id` (integer or null), `status`, `created_at`,
+`expires_at`, `cancelled_at`, `completed_at`. The last two timestamps may be
+null. The serializer also returns `customer_phone`; S2-P3 deliberately discards
+it. There are no embedded product names, photos, PV addresses, tariff or
+`server_time`. Catalog/PV requests supply optional display information.
+
+The four statuses are `active`, `cancelled`, `expired`, `fulfilled`. The server
+creates a 60-minute hold. Retry returns the original record's current status
+and deadline; it may already be completed. GET availability never guarantees
+POST success. GET reservations does not run the expiry command.
+
+The merged reservation API uses DRF `detail` or field-error JSON, unlike auth's
+`error.code/message/fields`. The shared client supports both without changing
+auth's codes. Do not infer a no-stock conflict from HTTP 409 alone. Until stable
+codes are agreed, the Frontend recognizes only the two exact checked service
+messages about no free items / an item assigned to another reservation; UUID,
+expiry and other conflicts retain their own message. Session 403 requires a
+fresh `auth/me` check; it is not automatically logout. Another customer's
+reservation is outside the cancel queryset and returns 404.
+
+The client can observe response metadata through optional fourth `api` argument;
+existing payload return values stay unchanged. HTTP `Date`, when valid, supplies
+an approximate server clock; otherwise the UI explicitly labels device time.
+Countdown never writes status and requests server state once on reaching zero.
+
+Remaining acceptance checks: real session/CSRF behavior, concurrent booking,
+UUID retries, ownership, server expiry and regular expiry scheduling. Stable
+error codes remain a contract improvement to agree with the Backend team.
+Actual test results and live limitations: [S2-P3 report](s2-p3-report.md).
+
