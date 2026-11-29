@@ -306,6 +306,42 @@ Implementation: [services](../backend/apps/rentals/services.py),
 [API](../backend/apps/rentals/views.py), [tests](../backend/apps/rentals/test_pre_issue.py).
 Checks, limitations and handoff: [S2-P4 report](s2-p4-report.md).
 
+## S2-P6 employee Desktop consumer (BERI-206-B)
+
+UI routes are `/employee/reservations` and `/employee/reservations/{uuid}`.
+The list GET returns an array using the existing ReservationSerializer. The
+screen keeps ID, product/PV/item IDs, status and expires_at. Customer phone is
+discarded from screen state and is not rendered. History GET supplies the
+current expected_assignment_id for every write, including the first inspection.
+
+The healthy inspection uses condition_ok=true, completeness_ok=true and an
+empty problems array. The minimal replacement form records one condition
+problem (damage, malfunction or other), description and reason up to 30 chars.
+Completeness is explicitly checked. Missing-component input, which requires
+component IDs and quantities, is outside this minimal form. History can display
+all problem descriptions returned by the server.
+
+Replacement omits replacement_item_id for automatic server selection. An
+unchecked cancellation consent omits completion_reason. No candidate then
+produces the existing 400 rollback. Explicit consent includes the literal
+`Нет свободной замены`. No candidate then cancels atomically. A busy/conflicting
+item remains a 409 and does not imply cancellation.
+
+The issue request in PR #19 is
+`POST /api/employee/reservations/{uuid}/issue/` with only
+`{"expected_assignment_id":17}`. First success is 201, exact replay is 200.
+The Rental JSON includes id, reservation_id, product_item_id, status, started_at,
+started_by_employee_id, tariff_id and hourly_rate_applied. The screen keeps only
+id/status/started_at, shows successful handover/start and reloads history. The
+list is fetched again when returning from details. Admission, actual timestamps,
+financial conditions and all lifecycle writes belong to Django.
+
+Session/CSRF use the existing shared client. A synchronous in-flight guard plus
+disabled controls prevents a double click. Failed POST is never automatically
+retried. After a conflict or an unknown result, only a GET refresh re-enables
+actions. A recorded healthy inspection or fulfilled booking is reconciled from
+history rather than replaying the write. HTTP 400, 401/403, 404, 409 and network
+failures have explicit Russian messages. No server contract changes are made.
 
 ## S2-P5 rental start (BERI-301-C)
 
