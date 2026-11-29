@@ -185,7 +185,7 @@ class RentalSchemaTests(TestCase):
                     self.assertFalse(getattr(field, "auto_now_add", False))
         self.assertIs(Rental._meta.pk.default, uuid.uuid4)
 
-    def test_exact_scope_is_nineteen_domain_tables_and_twenty_eight_migrations(self):
+    def test_exact_scope_is_twenty_one_domain_tables_and_thirty_migrations(self):
         domain = {
             "account", "employee", "product_category", "attribute_definition",
             "product", "category_attribute", "product_attribute_value",
@@ -206,7 +206,7 @@ class RentalSchemaTests(TestCase):
         )
         with connection.cursor() as cursor:
             cursor.execute("SELECT count(*) FROM django_migrations")
-            self.assertEqual(cursor.fetchone()[0], 29)
+            self.assertEqual(cursor.fetchone()[0], 30)
 
 
 class RentalModelTests(FixtureMixin, TestCase):

@@ -16,8 +16,7 @@ class ProblemInputSerializer(serializers.Serializer):
         return super().to_internal_value(data)
 
 
-class InspectionInputSerializer(serializers.Serializer):
-    expected_assignment_id = serializers.IntegerField(min_value=1, max_value=2**63-1)
+class InspectionObservationSerializer(serializers.Serializer):
     condition_ok = serializers.BooleanField()
     completeness_ok = serializers.BooleanField()
     comment = serializers.CharField(required=False, allow_null=True, allow_blank=True, trim_whitespace=False)
@@ -27,6 +26,16 @@ class InspectionInputSerializer(serializers.Serializer):
         if isinstance(data, dict) and set(data) - set(self.fields):
             raise serializers.ValidationError({"non_field_errors": ["Неизвестные или серверные поля запроса."]})
         return super().to_internal_value(data)
+
+
+class InspectionInputSerializer(InspectionObservationSerializer):
+    expected_assignment_id = serializers.IntegerField(min_value=1, max_value=2**63-1)
+
+
+class ReturnInspectionInputSerializer(InspectionObservationSerializer):
+    # Preserve JSON types so the domain accepts only actual booleans.
+    condition_ok = serializers.JSONField()
+    completeness_ok = serializers.JSONField()
 
 
 class ReplacementInputSerializer(InspectionInputSerializer):
@@ -71,4 +80,12 @@ class RentalSerializer(serializers.ModelSerializer):
         model = Rental
         fields = ("id", "reservation_id", "product_item_id", "status", "started_at",
                   "started_by_employee_id", "tariff_id", "hourly_rate_applied")
+        read_only_fields = fields
+
+
+class RentalReturnSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Rental
+        fields = ("id", "reservation_id", "product_item_id", "status", "started_at",
+                  "ended_at", "ended_by_employee_id", "final_amount")
         read_only_fields = fields

@@ -81,7 +81,7 @@ inspection history. See [merged PR #11](https://github.com/RTU-BERI/BERI/pull/11
 [Admin code](../backend/apps/catalog/admin.py) and
 [history tests](../backend/apps/catalog/test_admin_history.py). The former local
 S1-P3 plan/report are not present in this Git tree; their content is not invented here. No public product,
-tariff or component write API is added. Booking creation/expiry and the customer/employee booking APIs are merged in PR #15/#16. Rental issuance is added by PR #19 in S2-P5 below; return and payment APIs remain future work.
+tariff or component write API is added. Booking creation/expiry and the customer/employee booking APIs are merged in PR #15/#16. PR #19 adds rental issuance. The S3-P1 return contract is documented below.
 
 ## Category integration context (PR #6)
 
@@ -403,6 +403,42 @@ valid PaymentMethod, including a future provider-created record.
 MVP limit: the employee confirms physical handover. Separate customer confirmation
 is not implemented; customer_confirmed_at is not populated and NULL does not block
 issuance. Return, billing, Payment/Debt writes and Frontend are outside this task.
+
+## S3-P1 employee rental return (BERI-302-A/B)
+
+`POST /api/employee/rentals/{rental_uuid}/return/` confirms the return and submits
+the final inspection in one operation. Use the Rental UUID from issuance.
+The request uses an active Employee session, a CSRF token, and the permissions
+`rentals.add_inspection`, `rentals.change_rental`, and
+`inventory.change_productitem`. Requests with problems also require
+`rentals.add_inspectionproblem`. The server resolves the employee's pickup point
+and the issuance point from stored records.
+
+Send JSON with required boolean fields `condition_ok` and `completeness_ok`.
+`comment` is optional text or null. `problems` is an optional list, empty by
+default. Each problem has a `problem_type` and nonblank `description`. The
+`missing_component` type requires a component ID from the rented product
+(`product_component_id`) and a positive `missing_quantity`. The sum for
+each component may not exceed its configured quantity. Use `damage`,
+`malfunction`, or `other` for condition problems. Both flags must agree
+with the list. The server sets the staff identity, time, and amounts.
+
+- **201** returns the completed rental fields `id`, `reservation_id`,
+  `product_item_id`, `status`, `started_at`, `ended_at`,
+  `ended_by_employee_id`, and `final_amount` (a decimal string), plus the
+  saved `inspection` and `item_status` at the time of return.
+- **200** returns the original result for the same employee with the same
+  inspection payload. The order of problems is preserved and is part of the
+  replay check. An omitted comment is equivalent to null, and omitted problems
+  are equivalent to an empty list.
+- **400** indicates invalid input, **403** an authorization or CSRF failure,
+  **404** a missing rental or foreign pickup point, and **409** incompatible
+  history, a conflicting replay, or failure to close and price the rental.
+
+The inspection and its problems, `Rental.final_amount` and completion, and
+the item's resulting `available` or `unavailable` status commit together.
+The same server time is used for the inspection, rental end, and item transition.
+The return uses the rate fixed at issuance. Payment processing starts in a separate operation.
 
 ## Reservations contract consumed by S2-P3 (2026-11-19)
 
