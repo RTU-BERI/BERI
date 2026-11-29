@@ -19,9 +19,10 @@ export function App() {
   return <><header><Link className="brand" to="/catalog">БЕРИ<span>на время</span></Link>
     <nav aria-label="Основная навигация"><NavLink to="/catalog">Каталог</NavLink>{auth.authenticated && auth.user?.account_type === 'customer' && <NavLink to="/my-reservations">Мои бронирования</NavLink>}<NavLink to="/login">{auth.authenticated ? 'Мой аккаунт' : 'Войти'}</NavLink>{!auth.authenticated && <NavLink to="/register">Регистрация</NavLink>}</nav>
     <span className="demo-tag">Локальная демонстрация</span></header>
-    {auth.authenticated && auth.user?.account_type === 'employee' && <nav className="employee-entry" aria-label="Рабочее место"><NavLink to="/employee/reservations">Выдача товаров →</NavLink></nav>}
+    {auth.authenticated && auth.user?.account_type === 'employee' && <nav className="employee-entry" aria-label="Рабочее место"><NavLink to="/employee/reservations">Выдача товаров →</NavLink>{' · '}<NavLink to="/employee/rentals">Возврат товаров →</NavLink></nav>}
     <Routes>
       <Route path="/employee/reservations/*" element={<EmployeePage/>}/>
+      <Route path="/employee/rentals/*" element={<EmployeePage section="return"/>}/>
       <Route path="/catalog" element={<CatalogPage/>}/>
       <Route path="/products/:id" element={<ProductPage/>}/>
       <Route path="/my-reservations" element={<MyReservationsPage/>}/>

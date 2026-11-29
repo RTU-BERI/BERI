@@ -4,6 +4,7 @@ import {useAuth} from '../auth/AuthProvider';
 import {displayTime, employeeError, getEmployeeReservations, statusName} from './api';
 import type {Reservation} from './api';
 import {ReservationIssue} from './ReservationIssue';
+import {RentalReturnPage} from './RentalReturnPage';
 import './employee.css';
 
 function ReservationList() {
@@ -49,7 +50,7 @@ function ReservationRoute() {
   return <ReservationIssue key={reservationId} reservationId={reservationId}/>;
 }
 
-export function EmployeePage() {
+export function EmployeePage({section = 'issue'}: {section?: 'issue' | 'return'}) {
   const auth = useAuth();
   return <main className="employee-page">
     <p className="eyebrow">РАБОЧЕЕ МЕСТО СОТРУДНИКА</p>
@@ -57,7 +58,7 @@ export function EmployeePage() {
       {auth.loadError && <><p role="alert">{auth.loadError}</p><button onClick={() => void auth.refresh()}>Повторить проверку</button></>}</>
       : !auth.authenticated ? <><h1>Войдите как сотрудник</h1><Link to="/login">Перейти ко входу</Link></>
       : auth.user?.account_type !== 'employee' ? <><h1>Доступ только сотрудникам</h1><p role="alert">Используйте учётную запись сотрудника пункта выдачи.</p></>
-      : <Routes key={auth.user.id}>
+      : section === 'return' ? <RentalReturnPage key={auth.user.id}/> : <Routes key={auth.user.id}>
         <Route index element={<ReservationList/>}/>
         <Route path=":reservationId" element={<ReservationRoute/>}/>
       </Routes>}

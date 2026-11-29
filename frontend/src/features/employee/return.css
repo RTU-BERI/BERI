@@ -1,0 +1,11 @@
+.return-search {max-width: 600px; margin: 20px 0 26px;}
+.return-inspection {max-width: 920px;}
+.return-inspection legend {font-size: 16px; font-weight: 650; margin: 18px 0 10px;}
+.return-inspection .return-problem {border: 1px solid #d7dfd5; border-radius: 12px; padding: 18px; margin: 18px 0;}
+.return-review {display: grid; grid-template-columns: 170px 1fr; gap: 14px; overflow-wrap: anywhere;}
+.return-review dt {font-weight: 650;}
+.return-review dd {margin: 0; white-space: pre-wrap;}
+.return-actions {display: flex; gap: 16px; margin-top: 24px;}
+.return-remove {background: #f0e8df; color: #683e2e;}
+.return-remove:hover {background: #e5d5c4;}
+.return-amount {font-size: 22px; font-weight: 750;}
