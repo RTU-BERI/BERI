@@ -1,6 +1,6 @@
 # BERI API — current public contracts
 
-Updated 2026-11-20 against develop `9bf42db47f76b848e883f285ffd0caf67ce0c8b7` (merged PR #8–17). Local `feature/s2-p5-rental-start` adds BERI-301-C issuance below; this branch has not been published.
+Updated 2026-11-29 against develop `712be30508773a4da29d9d516aeaab27f640f5c3` (merged PR #8–18). Booking/expiry, customer/employee booking APIs, pre-issue inspection and Desktop customer UI are merged. PR #19 adds BERI-301-C issuance below; both contracts are retained. Historical test results do not constitute a new integration run.
 
 | Method | Path | Current contract |
 |---|---|---|
@@ -81,7 +81,7 @@ inspection history. See [merged PR #11](https://github.com/RTU-BERI/BERI/pull/11
 [Admin code](../backend/apps/catalog/admin.py) and
 [history tests](../backend/apps/catalog/test_admin_history.py). The former local
 S1-P3 plan/report are not present in this Git tree; their content is not invented here. No public product,
-tariff or component write API is added. Booking creation/expiry and the customer/employee booking APIs are merged in PR #15/#16. Rental issuance is added locally in S2-P5 below; return and payment APIs remain future work.
+tariff or component write API is added. Booking creation/expiry and the customer/employee booking APIs are merged in PR #15/#16. Rental issuance is added by PR #19 in S2-P5 below; return and payment APIs remain future work.
 
 ## Category integration context (PR #6)
 
@@ -307,7 +307,7 @@ Implementation: [services](../backend/apps/rentals/services.py),
 Checks, limitations and handoff: [S2-P4 report](s2-p4-report.md).
 
 
-## S2-P5 rental start (BERI-301-C, local branch)
+## S2-P5 rental start (BERI-301-C)
 
 `POST /api/employee/reservations/{uuid}/issue/` (`rental-start`). Request:
 
@@ -367,3 +367,53 @@ valid PaymentMethod, including a future provider-created record.
 MVP limit: the employee confirms physical handover. Separate customer confirmation
 is not implemented; customer_confirmed_at is not populated and NULL does not block
 issuance. Return, billing, Payment/Debt writes and Frontend are outside this task.
+
+## Reservations contract consumed by S2-P3 (2026-11-19)
+
+Originally inspected on 2026-11-18 in PR #15/#16. On 2026-11-19 both are merged;
+reservation routes, serializers and views were compared with develop `9bf42db47f76b848e883f285ffd0caf67ce0c8b7`
+and match the contract below. This is a source comparison, not a live test.
+Backend files are inherited unchanged from develop.
+
+| Operation | Success |
+|---|---|
+| `GET /api/reservations/` | 200, array of the current customer's own reservations |
+| `POST /api/reservations/` | 201, reservation, including an idempotent retry |
+| `POST /api/reservations/{uuid}/cancel/` | 204, empty body |
+
+Create JSON is exactly `product_id` (positive integer), `pickup_point_id`
+(positive integer), `request_id` (UUID string). Backend chooses the physical
+item. One operation retains its UUID for network/5xx/invalid-response retries;
+only an explicitly new operation gets a new UUID.
+
+Response fields: `id` (UUID), `product_id`, `pickup_point_id`,
+`assigned_product_item_id` (integer or null), `status`, `created_at`,
+`expires_at`, `cancelled_at`, `completed_at`. The last two timestamps may be
+null. The serializer also returns `customer_phone`; S2-P3 deliberately discards
+it. There are no embedded product names, photos, PV addresses, tariff or
+`server_time`. Catalog/PV requests supply optional display information.
+
+The four statuses are `active`, `cancelled`, `expired`, `fulfilled`. The server
+creates a 60-minute hold. Retry returns the original record's current status
+and deadline; it may already be completed. GET availability never guarantees
+POST success. GET reservations does not run the expiry command.
+
+The merged reservation API uses DRF `detail` or field-error JSON, unlike auth's
+`error.code/message/fields`. The shared client supports both without changing
+auth's codes. Do not infer a no-stock conflict from HTTP 409 alone. Until stable
+codes are agreed, the Frontend recognizes only the two exact checked service
+messages about no free items / an item assigned to another reservation; UUID,
+expiry and other conflicts retain their own message. Session 403 requires a
+fresh `auth/me` check; it is not automatically logout. Another customer's
+reservation is outside the cancel queryset and returns 404.
+
+The client can observe response metadata through optional fourth `api` argument;
+existing payload return values stay unchanged. HTTP `Date`, when valid, supplies
+an approximate server clock; otherwise the UI explicitly labels device time.
+Countdown never writes status and requests server state once on reaching zero.
+
+Remaining acceptance checks: real session/CSRF behavior, concurrent booking,
+UUID retries, ownership, server expiry and regular expiry scheduling. Stable
+error codes remain a contract improvement to agree with the Backend team.
+Actual test results and live limitations: [S2-P3 report](s2-p3-report.md).
+
