@@ -19,7 +19,7 @@ FINANCIAL_MODELS = (Payment, Debt)
 
 
 class FinancialSchemaTests(TestCase):
-    def test_exact_sixteen_columns_types_nullability_and_lengths(self):
+    def test_exact_seventeen_columns_types_nullability_and_lengths(self):
         self.assertEqual(connection.vendor, "postgresql")
         expected = {
             "payment": {
@@ -27,6 +27,7 @@ class FinancialSchemaTests(TestCase):
                 "rental_id": ("uuid", "NO", None),
                 "payment_method_id": ("uuid", "NO", None),
                 "external_id": ("character varying", "YES", 255),
+                "idempotency_key": ("character varying", "YES", 255),
                 "amount": ("numeric", "NO", None),
                 "status": ("character varying", "NO", 20),
                 "failure_code": ("character varying", "YES", 100),
@@ -121,7 +122,7 @@ class FinancialSchemaTests(TestCase):
                     for fragment in ("UNIQUE INDEX", "rental_id", "WHERE", status):
                         self.assertIn(fragment, row[0])
 
-    def test_debt_rental_is_unique_but_external_operation_id_is_not(self):
+    def test_unique_constraints_for_payment_and_debt(self):
         field = Debt._meta.get_field("rental")
         self.assertTrue(field.unique)
         self.assertFalse(field.primary_key)
@@ -129,10 +130,15 @@ class FinancialSchemaTests(TestCase):
             payment = connection.introspection.get_constraints(cursor, "payment")
             debt = connection.introspection.get_constraints(cursor, "debt")
         self.assertEqual(
-            {name for name, c in payment.items()
+            {name: c["columns"] for name, c in payment.items()
              if c["unique"] and not c["primary_key"]},
-            {"payment_one_pending_per_rental", "payment_one_succeeded_per_rental"},
+            {
+                "payment_idempotency_key_key": ["idempotency_key"],
+                "payment_one_pending_per_rental": ["rental_id"],
+                "payment_one_succeeded_per_rental": ["rental_id"],
+            },
         )
+        self.assertFalse(payment["payment_idempotency_key_key"]["index"])
         self.assertEqual(
             [c["columns"] for c in debt.values()
              if c["unique"] and not c["primary_key"]], [["rental_id"]],
@@ -157,7 +163,7 @@ class FinancialSchemaTests(TestCase):
             )
             self.assertEqual(cursor.fetchall(), [])
 
-    def test_only_approved_tables_and_the_single_new_migration_exist(self):
+    def test_only_approved_tables_and_thirty_migrations_exist(self):
         domain = {
             "account", "employee", "product_category", "attribute_definition",
             "product", "category_attribute", "product_attribute_value",
@@ -176,8 +182,10 @@ class FinancialSchemaTests(TestCase):
             set(connection.introspection.table_names()), domain | infrastructure
         )
         with connection.cursor() as cursor:
-            cursor.execute("SELECT count(*) FROM django_migrations")
-            self.assertEqual(cursor.fetchone()[0], 29)
+            cursor.execute("SELECT app, name FROM django_migrations")
+            migrations = cursor.fetchall()
+        self.assertEqual(len(migrations), 30)
+        self.assertIn(("payments", "0003_payment_idempotency_key"), migrations)
 
 
 class FinancialModelTests(FinancialFixtureMixin, TestCase):

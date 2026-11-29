@@ -1,19 +1,22 @@
-"""Session/CSRF-protected employee pre-issue endpoints, scoped to their PV."""
+"""Session/CSRF-protected employee rental operations scoped to their pickup point."""
 
 from django.core.exceptions import ValidationError as DomainValidationError
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.generics import GenericAPIView
+from rest_framework.parsers import JSONParser
 from rest_framework.response import Response
 
 from apps.accounts.permissions import CanPerformPhysicalOperation, EmployeePickupPointQuerysetMixin
 from apps.reservations.models import Reservation, ReservationItemAssignment
 from apps.reservations.services import ReservationConflict
 from .issuance import ISSUE_PERMISSIONS, start_rental
-from .models import Inspection
+from .models import Inspection, Rental
+from .returns import RETURN_PERMISSIONS, complete_return, returned_item_status
 from .serializers import (InspectionInputSerializer, InspectionSerializer, ReplacementInputSerializer,
-                          RentalSerializer, RentalStartInputSerializer)
+                          RentalReturnSerializer, RentalSerializer, RentalStartInputSerializer,
+                          ReturnInspectionInputSerializer)
 from .services import INSPECT_PERMISSIONS, REPLACE_PERMISSIONS, record_pre_issue, replace_after_inspection
 
 
@@ -113,3 +116,37 @@ class RentalStartView(EmployeePickupPointQuerysetMixin, GenericAPIView):
         except ReservationConflict as error:
             return Response({"detail": str(error)}, status=409)
         return Response(RentalSerializer(rental).data, status=201 if created else 200)
+
+
+class RentalReturnView(EmployeePickupPointQuerysetMixin, GenericAPIView):
+    queryset = Rental.objects.select_related("reservation")
+    pickup_point_lookup = "reservation__pickup_point_id"
+    permission_classes = (CanPerformPhysicalOperation,)
+    required_permissions = RETURN_PERMISSIONS
+    serializer_class = ReturnInspectionInputSerializer
+    parser_classes = (JSONParser,)
+    http_method_names = ("post", "options")
+
+    def get_physical_pickup_point_id(self):
+        rental = get_object_or_404(self.get_queryset(), pk=self.kwargs["pk"])
+        return rental.reservation.pickup_point_id
+
+    def post(self, request, pk):
+        rental = self.get_object()
+        data = self.get_serializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        try:
+            rental, inspection, created = complete_return(
+                actor_account_id=request.user.pk, rental_id=rental.pk, **data.validated_data,
+            )
+        except DomainValidationError as error:
+            raise serializers.ValidationError(
+                error.message_dict if hasattr(error, "message_dict") else error.messages,
+            ) from error
+        except ReservationConflict as error:
+            return Response({"detail": str(error)}, status=409)
+        return Response({
+            **RentalReturnSerializer(rental).data,
+            "item_status": returned_item_status(inspection),
+            "inspection": InspectionSerializer(inspection).data,
+        }, status=201 if created else 200)

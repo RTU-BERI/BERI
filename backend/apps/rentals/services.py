@@ -35,7 +35,7 @@ def _text(value, field, limit=None):
         raise ValidationError({field: "Укажите непустой текст допустимой длины."})
 
 
-def _observation(product_id, condition_ok, completeness_ok, comment, problems):
+def _normalize_observation(condition_ok, completeness_ok, comment, problems):
     if type(condition_ok) is not bool or type(completeness_ok) is not bool:
         raise ValidationError("Результаты осмотра должны быть boolean.")
     if comment is not None and not isinstance(comment, str):
@@ -62,34 +62,50 @@ def _observation(product_id, condition_ok, completeness_ok, comment, problems):
             raise ValidationError("Компонент/количество допустимы только для некомплектности.")
         normalized.append(dict(problem_type=kind, description=description,
                                product_component_id=component_id, missing_quantity=quantity))
+    condition = not any(p["problem_type"] != "missing_component" for p in normalized)
+    complete = not missing
+    if condition_ok != condition or completeness_ok != complete:
+        raise ValidationError("Флаги осмотра не соответствуют списку проблем.")
+    return normalized, missing
+
+
+def _validate_missing_components(product_id, missing):
+    if not missing:
+        return
     components = dict(ProductComponent.objects.filter(
         product_id=product_id, pk__in=missing
     ).values_list("pk", "quantity"))
     if any(pk not in components or amount > components[pk] for pk, amount in missing.items()):
         raise ValidationError({"missing_quantity": "Компонент чужой либо превышено количество комплектации."})
-    condition = not any(p["problem_type"] != "missing_component" for p in normalized)
-    complete = not missing
-    if condition_ok != condition or completeness_ok != complete:
-        raise ValidationError("Флаги осмотра не соответствуют списку проблем.")
+
+
+def _observation(product_id, condition_ok, completeness_ok, comment, problems):
+    normalized, missing = _normalize_observation(condition_ok, completeness_ok, comment, problems)
+    _validate_missing_components(product_id, missing)
     return normalized
 
 
-def _source(actor_account_id, reservation_id, expected_assignment_id, permissions):
-    if not isinstance(actor_account_id, UUID) or not isinstance(reservation_id, UUID):
-        raise PermissionDenied("Нужен удостоверенный сотрудник и UUID брони.")
-    _positive_id(expected_assignment_id, "expected_assignment_id")
+def _lock_employee(actor_account_id):
     actor = Account.objects.select_for_update(no_key=True).filter(pk=actor_account_id).first()
     if actor is None:
         raise PermissionDenied("Аккаунт сотрудника недоступен.")
     employee = Employee.objects.select_for_update().filter(account_id=actor.pk).first()
     if employee is None:
         raise PermissionDenied("Нужен профиль сотрудника.")
+    return employee
+
+
+def _source(actor_account_id, reservation_id, expected_assignment_id, permissions):
+    if not isinstance(actor_account_id, UUID) or not isinstance(reservation_id, UUID):
+        raise PermissionDenied("Нужен удостоверенный сотрудник и UUID брони.")
+    _positive_id(expected_assignment_id, "expected_assignment_id")
+    employee = _lock_employee(actor_account_id)
     snapshot = Reservation.objects.filter(pk=reservation_id).values(
         "pickup_point_id", "assigned_product_item_id", "assigned_product_item__product_id"
     ).first()
     if snapshot is None:
         raise ReservationConflict("Бронирование не найдено.")
-    require_physical_access(actor, snapshot["pickup_point_id"], permissions)
+    require_physical_access(employee.account, snapshot["pickup_point_id"], permissions)
     # NO KEY UPDATE is compatible with ordinary FK key-share reads. It pins
     # the product/components and serializes inspections of the same product.
     product = Product.objects.select_for_update(no_key=True).filter(
@@ -157,15 +173,19 @@ def _existing_inspection(reservation, assignment, old, now):
     return rows[0] if rows else None
 
 
+def _save_observation(inspection, problems):
+    models.Model.save(inspection, force_insert=True)
+    for fields in problems:
+        models.Model.save(InspectionProblem(inspection=inspection, **fields), force_insert=True)
+    return inspection
+
+
 def _insert_observation(reservation, employee, old, now, condition_ok, completeness_ok, comment, problems):
     inspection = Inspection(product_item=old, employee=employee,
                             inspection_type=Inspection.Type.PRE_ISSUE,
                             reservation=reservation, condition_ok=condition_ok,
                             completeness_ok=completeness_ok, comment=comment, inspected_at=now)
-    models.Model.save(inspection, force_insert=True)
-    for fields in problems:
-        models.Model.save(InspectionProblem(inspection=inspection, **fields), force_insert=True)
-    return inspection
+    return _save_observation(inspection, problems)
 
 
 def _database_conflict(error):

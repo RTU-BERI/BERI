@@ -36,10 +36,10 @@ def _active_rentals_for_item(item_id):
     return Rental.objects.filter(product_item_id=item_id, status=Rental.Status.ACTIVE)
 
 
-def _set_item_status(item, status, now):
+def _set_item_status(item, status, now, *, reason=None):
     # The caller holds the item lock and owns the lifecycle transition.
     item.status = status
-    item.status_reason = None
+    item.status_reason = reason
     item.status_changed_at = now
     models.Model.save(
         item,
