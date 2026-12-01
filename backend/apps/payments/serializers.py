@@ -1,0 +1,34 @@
+"""Client debt fields; no provider identifiers or partial-payment input."""
+
+from rest_framework import serializers
+from .models import Debt, Payment
+
+
+class DebtSerializer(serializers.ModelSerializer):
+    payment_status = serializers.CharField(read_only=True, allow_null=True)
+
+    class Meta:
+        model = Debt
+        fields = ("id", "rental_id", "amount", "status", "created_at", "settled_at", "payment_status")
+        read_only_fields = fields
+
+
+class DebtSettlementSerializer(serializers.Serializer):
+    idempotency_key = serializers.CharField(max_length=255, trim_whitespace=False)
+
+    def to_internal_value(self, data):
+        if isinstance(data, dict) and set(data) - {"idempotency_key"}:
+            raise serializers.ValidationError({"non_field_errors": ["Допустим только ключ идемпотентности."]})
+        return super().to_internal_value(data)
+
+    def validate_idempotency_key(self, value):
+        if not value.strip():
+            raise serializers.ValidationError("Укажите непустой ключ идемпотентности.")
+        return value
+
+
+class SettlementPaymentSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Payment
+        fields = ("id", "amount", "status", "created_at", "resolved_at")
+        read_only_fields = fields

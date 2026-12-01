@@ -1,6 +1,6 @@
 # BERI API — current public contracts
 
-Updated 2026-11-29 against develop `712be30508773a4da29d9d516aeaab27f640f5c3` (merged PR #8–18). Booking/expiry, customer/employee booking APIs, pre-issue inspection and Desktop customer UI are merged. PR #19 adds BERI-301-C issuance below; both contracts are retained. Historical test results do not constitute a new integration run.
+Updated 2026-12-01 against develop `04f3695b4836315a861d319270e1820b27bbc9f6` (merged through PR #25). The local feature/s3-p4-debt-settlement adds debts/full settlement and the approved narrow pending/finalization patch to the existing sandbox payment service. Earlier API contracts remain; historical results are not new runs.
 
 | Method | Path | Current contract |
 |---|---|---|
@@ -524,3 +524,137 @@ UUID retries, ownership, server expiry and regular expiry scheduling. Stable
 error codes remain a contract improvement to agree with the Backend team.
 Actual test results and live limitations: [S2-P3 report](s2-p3-report.md).
 
+
+## S3-P4 debts and full settlement (BERI-303-C)
+
+Local feature branch, not yet merged. Customer session authentication and CSRF
+are unchanged. Actual active customer and ownership via
+Debt.rental.reservation.customer_account are checked; staff/employee/superuser
+cannot pay another customer's debt. No new model permissions are required for
+an owned debt. Foreign/absent UUID is404; own list never includes others' debts.
+
+| Method | Path | Response |
+|---|---|---|
+| GET | `/api/debts/` | All own open/paid debts, array ordered by descending created_at then id |
+| GET | `/api/debts/{uuid}/` | One owned debt |
+| POST | `/api/debts/{uuid}/settle/` | One full settlement attempt through existing S3-P3 service |
+
+Debt fields, exactly: id, rental_id, amount (Decimal string), status (open/paid),
+created_at, settled_at (null while open), payment_status (latest attempt status or null).
+GET does not create/reconcile debts or send payment requests. Latest status is
+computed in the same SQL snapshot; it helps S3-P6 show pending without resending.
+No frontend is implemented here.
+
+POST input:
+
+```json
+{"idempotency_key": "client-generated-stable-key"}
+```
+
+Only this nonblank literal key<=255 is accepted, without trim/casefold.
+amount (even the exact full amount), payment_method_id, customer_id, status,
+settled_at, result and other unknown/server fields give400. No partial amounts.
+The server uses the whole positive Rental.final_amount and the originally saved
+Rental.payment_method. That method must still be active/confirmed/owned before a
+new attempt. Replacing cards/confirming a new method is outside S3-P4.
+
+Response:200 for a definitive attempt (including failed),202 for pending:
+
+```json
+{
+  "debt": {
+    "id": "debt-uuid",
+    "rental_id": "rental-uuid",
+    "amount": "12.00",
+    "status": "paid",
+    "created_at": "2026-12-01T12:00:00Z",
+    "settled_at": "2026-12-01T12:05:00Z",
+    "payment_status": "succeeded"
+  },
+  "payment": {
+    "id": "payment-uuid",
+    "amount": "12.00",
+    "status": "succeeded",
+    "created_at": "2026-12-01T12:05:00Z",
+    "resolved_at": "2026-12-01T12:05:00Z"
+  }
+}
+```
+
+Identifiers above are placeholders. Provider operation IDs, idempotency keys,
+failure code/message, payment method token and customer phone are not returned.
+The response reloads requested Payment and Debt in one SQL statement, so a retry
+finalized concurrently does not report a stale pending object beside paid Debt.
+For a historical failed-key replay after later success, the requested Payment
+remains failed while the debt remains paid; latest payment_status shows succeeded.
+
+### Creation and payment lifecycle
+
+After a trusted definitive failed result for completed Rental with positive full
+amount, persist failed Payment and create one open Debt with that same amount in
+one transaction. Debt.rental OneToOne is the existing SQL duplicate protection.
+Repeated failed results preserve debt ID/created_at/amount. A late failed replay
+never reopens a debt paid by a later successful attempt. First succeeded payment
+without Debt does not invent a debt. Zero rental is not payable and has no debt.
+
+A succeeded full payment changes existing open Debt to paid and sets settled_at
+atomically with Payment resolution. Replays preserve resolution/settlement dates.
+Decline or pending leaves open. Account flags/status are never changed.
+
+The existing start_rental open-debt gate is reused, not duplicated or relaxed.
+All debt writers take the same Customer lock, so issuance either sees open debt
+or observes committed payment/paid status (NOWAIT issuance may return409 and need
+refresh). Existing return/completion continues regardless of debt/payment status.
+
+### Idempotency and pending: approved contract 01.12.2026
+
+- Same key and same rental/method/amount returns stored attempt, **including pending**,
+  without factory/charge call. Same global key for another request is409.
+- Another key while any pending exists is409, without a second dispatch.
+- After definitive failed, a new key may make a new full attempt against same Debt.
+- An already-paid debt returns its existing successful payment for a fresh unused
+  key, without creating a new attempt or consuming that key. A key already used for
+  another rental is still rejected. Same successful key is an exact safe replay.
+- If a worker dies after reserving pending or loses the adapter result, the attempt
+  remains pending. No timeout-based failed/debt conversion, auto-resend or retry.
+- Internal `record_payment_result(payment_id, PaymentResult)` can finalize a pending
+  operation later, matching its saved external_id when present. Identical terminal
+  results replay unchanged; conflicting terminal/pending/foreign-operation results
+  are rejected, never overwrite a terminal status. Only trusted integration code
+  supplies this result; **no client HTTP result endpoint exists**. No provider
+  authentication/webhook/polling mechanism is simulated by this internal function.
+
+Existing create_payment_attempt(rental_id,idempotency_key) stays the trusted initial
+payment entrypoint. New optional owner/debt arguments are used only by settle_debt;
+current customer/ownership is checked inside the preparation transaction. Financial
+finalization still records a real trusted outcome if the account was deactivated
+while the adapter ran; it does not authorize a new client request.
+
+Locks: Customer -> Rental (self only, not select_related parent locks) -> Payment
+-> Debt. Adapter charge runs **between** short atomic blocks. Callers must invoke
+create_payment_attempt/settle_debt from autocommit, never wrap the adapter in their
+own transaction. record_payment_result performs DB work only and can participate
+in an existing trusted transaction. Existing tests that use TestCase/explicit test
+transactions with mocks do not prove an external call outside caller-owned atomic;
+new TransactionTestCase/in-flight adapter tests specifically verify that contract.
+
+### Errors, sandbox and scope
+
+400 invalid/missing key or extra fields;403 auth/CSRF;404 missing/foreign debt;
+409 financial mismatch, unavailable method/adapter configuration, pending/key
+conflict or invalid result;503 unknown adapter timeout/runtime error. Error responses
+are generic and do not echo provider data. After unknown result GET state first;
+a pending replay does not initiate another charge.
+
+The original configured adapter is used: disabled by default; test requires DEBUG
+and a server-selected succeeded/failed/pending scenario. No real bank, PAN/CVV,
+new adapter, model/migration, debt amount override, issuance gate, pricing/return
+rewrite, scheduler or frontend is introduced. Arbitrary raw SQL remains outside
+service-only history guarantees. Historical failed rows without Debt are not
+backfilled by reads; a trusted terminal replay can reconcile them. Bulk historical
+backfill was not run against the main database.
+
+Code: [payment/debt services](../backend/apps/payments/services.py),
+[client API](../backend/apps/payments/views.py), [new tests](../backend/apps/payments/test_debts.py),
+[concurrency tests](../backend/apps/payments/test_debt_concurrency.py).
+Actual results and limitations: [S3-P4 report](s3-p4-report.md).
