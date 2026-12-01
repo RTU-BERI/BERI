@@ -440,6 +440,41 @@ the item's resulting `available` or `unavailable` status commit together.
 The same server time is used for the inspection, rental end, and item transition.
 The return uses the rate fixed at issuance. Payment processing starts in a separate operation.
 
+## S3-P5 employee rental reads (BERI-304-A)
+
+Added with explicit user approval in `feature/s3-p5-employee-return`, based on
+develop `71e5bfe` (merged PR #24). The existing return POST/service is unchanged.
+
+- `GET /api/employee/rentals/`: 200, array of **active** rentals of the employee's
+  issuance pickup point. Fields: `id` (UUID), `product_item_id` (integer),
+  `product_name` (string), `pickup_point_id` (integer), `status` (`active`),
+  `started_at` (ISO timestamp). Ordered by descending start time, then UUID.
+- `GET /api/employee/rentals/{uuid}/`: 200, same fields for active/completed,
+  plus `ended_at` (ISO/null), `final_amount` (decimal string/null),
+  `components: [{id: integer, name: string, quantity: positive integer}]`,
+  and `return_result` (null when active; the saved POST result when completed).
+  Component IDs belong to the rented product. Completed rows remain readable
+  after reload; they disappear from the active list.
+
+Both use session authentication, the current active Employee/profile and an
+issuance-point scoped queryset (`reservation.pickup_point_id`). List requires
+`rentals.view_rental`, detail also `rentals.view_inspection`. No customer identity
+or payment method is included. Anonymous/customer/missing permissions: 403;
+foreign/missing UUID: 404. A completed legacy row missing its inspection returns
+409 instead of claiming a verified return. Caller query parameters cannot widen scope.
+Only GET/HEAD/OPTIONS are allowed; these endpoints do not write history or state.
+
+Detail locks only Rental while reading completion and the immutable saved
+inspection. `return_result.item_status` is the historical post-return status,
+derived by the existing returned_item_status helper, not the item's later state.
+No subsequent Product/Item/Reservation locks are acquired.
+
+After a lost POST response or 409 the UI reads detail before any new manual
+attempt. It never automatically retries POST or claims success without a valid
+server result. Saved inspections have no update endpoint: edits are possible
+only before POST; a changed replay returns 409. Contract, real tests and current
+review limitations: [S3-P5 report](s3-p5-report.md).
+
 ## Reservations contract consumed by S2-P3 (2026-11-19)
 
 Originally inspected on 2026-11-18 in PR #15/#16. On 2026-11-19 both are merged;
