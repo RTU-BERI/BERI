@@ -1,6 +1,6 @@
 # BERI API — current public contracts
 
-Updated 2026-12-01 against develop `04f3695b4836315a861d319270e1820b27bbc9f6` (merged through PR #25). The local feature/s3-p4-debt-settlement adds debts/full settlement and the approved narrow pending/finalization patch to the existing sandbox payment service. Earlier API contracts remain; historical results are not new runs.
+Updated 2026-12-01 against develop `e4093ed708d0b552ea1add65bb6ccc95821d3372` (merged through PR #26). S3-P6 adds two separately approved customer rental GETs and consumes the existing debt/settlement API. Models, migrations and financial services are unchanged. Earlier contracts and dated results remain below.
 
 | Method | Path | Current contract |
 |---|---|---|
@@ -527,7 +527,7 @@ Actual test results and live limitations: [S2-P3 report](s2-p3-report.md).
 
 ## S3-P4 debts and full settlement (BERI-303-C)
 
-Local feature branch, not yet merged. Customer session authentication and CSRF
+Merged in PR #26. Customer session authentication and CSRF
 are unchanged. Actual active customer and ownership via
 Debt.rental.reservation.customer_account are checked; staff/employee/superuser
 cannot pay another customer's debt. No new model permissions are required for
@@ -658,3 +658,71 @@ Code: [payment/debt services](../backend/apps/payments/services.py),
 [client API](../backend/apps/payments/views.py), [new tests](../backend/apps/payments/test_debts.py),
 [concurrency tests](../backend/apps/payments/test_debt_concurrency.py).
 Actual results and limitations: [S3-P4 report](s3-p4-report.md).
+
+## S3-P6 consumer boundary (2026-12-01)
+
+Frontend `/my-rentals` consumes the existing debt endpoints:
+
+- `GET /api/debts/`: unpaginated own-debt array, SQL order `-created_at,pk`.
+- `GET /api/debts/{uuid}/`: refresh one owned debt, no write/reconciliation.
+- `POST /api/debts/{uuid}/settle/`: only `{idempotency_key: string}`; validated
+  200/202 payload is followed by GET. No user amount or payment method input.
+
+Nullable fields: settled_at while open, payment_status when no attempt is
+available. Amount is a positive numeric(12,2) Decimal string, never a JS number.
+Read validation rejects duplicate debt/rental IDs, unknown statuses, invalid
+dates/amounts and an unexpected pagination envelope. Settlement validates both
+public objects, their IDs/amounts and the immutable rental relationship.
+
+The requested attempt's status may differ from latest payment_status after a
+historical failed-key replay; the UI presents the latest debt snapshot rather
+than reopening paid debt or overwriting latest success with an old failure.
+Server text/adapter errors are not displayed. Pending and unknown are distinct;
+no background charge, partial payment, client cost calculation, automatic debt
+creation or expiry-based failed transition is introduced.
+
+### Approved customer rental reads
+
+The audit found no customer rental/history HTTP API on base develop. The user
+then explicitly approved these two GETs and their tests, without changes to
+models, migrations, financial services or employee operations:
+
+| Method | Path | Response |
+|---|---|---|
+| GET | `/api/rentals/` | Own active/completed rentals, unpaginated array ordered `-started_at,pk` |
+| GET | `/api/rentals/{uuid}/` | One owned rental; foreign/missing UUID is404 |
+
+Fields: `id,reservation_id,product_id,pickup_point_id,status,started_at,ended_at,
+hourly_rate_applied,final_amount,payments,debt`. status is active/completed.
+Hourly rate is the immutable issuance snapshot, Decimal string; final_amount
+is the stored server result (Decimal string, including `0.00`, or null while
+active). Active ended_at is null. UI defensively displays an unavailable
+completed final_amount as unknown, never zero; current DB completed rows require
+a non-null final amount. No duration-based financial calculation is performed.
+
+payments is an array ordered `created_at,pk` of public fields
+`id,amount,status,created_at,resolved_at`; pending resolved_at is null. An empty
+array is not a successful payment. debt is the existing public Debt object or
+null, including latest payment_status. No provider IDs, tokens, idempotency keys,
+raw failure text/codes, customer phone, employee details or card data are exposed.
+Product/PV labels and image are optional enrichment from existing public APIs.
+
+Each Rental/Payment/Debt result comes from a single PostgreSQL SELECT snapshot:
+correlated JSON subqueries aggregate only public payment/debt fields; Decimal
+amounts are cast to strings. No physical/payment write locks, reconciliation or
+new payment requests occur on GET. There is no per-row serializer query.
+SessionAuthentication is explicit; IsClientOwner and ClientOwnedQuerysetMixin
+recheck current active Customer and ownership through reservation.customer_account.
+Anonymous/inactive/Employee receive403; staff/superuser do not bypass ownership.
+HEAD/OPTIONS supported; POST/PUT/PATCH/DELETE forbidden405 (CSRF remains active).
+Caller-supplied owner/role filters never widen the queryset.
+
+UI separates active/history on one page, uses Backend completion and amounts,
+renders payment state separately from debt state, and refreshes rental reads
+after a verified debt operation. Duration is display-only, from started/ended
+timestamps with approximate HTTP Date clock for active rentals; no reserve TTL
+or local price arithmetic is involved. Audit/approval boundary:
+[S3-P6 contract](s3-p6-backend-contract-request.md).
+
+Fresh mocked/live evidence, commands and remaining acceptance checks:
+[S3-P6 report](s3-p6-report.md).

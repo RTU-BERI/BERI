@@ -202,7 +202,7 @@ ownership independently; UI gating is not authorization.
 
 Reservation links carry an internal `returnTo` in Router state, including the
 selected pickup ID in the product URL. After successful login, only
-`/my-reservations` or `/products/{positive-id}` with an optional positive
+`/my-reservations`, `/my-rentals` or `/products/{positive-id}` with an optional positive
 `pickup_point` query is accepted. External/arbitrary redirect targets are
 ignored. Normal login/logout behavior is retained. No new auth provider, token
 storage or session mechanism is introduced.
@@ -223,3 +223,32 @@ the own history before intentionally starting another booking.
 Current verification and the opt-in real reservation test are documented in
 [S2-P3](s2-p3-report.md). Mocked reservation tests do not prove real Backend
 integration. The S1 auth/cookie safety restrictions above continue to apply.
+
+## S3-P6 customer payments (2026-12-01)
+
+`/my-rentals` reuses AuthProvider and the same session/CSRF API client. Only
+Customer UI mounts debt requests. Django independently scopes ownership and
+current role; UI navigation does not authorize requests. A 403 rechecks me,
+without assuming logout. Expiry/account change unmounts private data, ignores
+late reads/results and clears the operation map. The login page only gains
+a whitelisted internal return path; AuthProvider is unchanged.
+
+Full settlement posts only idempotency_key. Keys live in module memory scoped
+to account/debt, survive internal navigation, and are cleared on logout/account
+change. They are never rendered or stored with credentials. No POST is automatic;
+transport/5xx/invalid replies remain unknown and reuse the exact key for an
+explicitly confirmed replay. Pending permits only GET checks. A validated
+terminal failure permits an explicitly confirmed new full attempt. After full
+reload the in-memory key is unavailable: read current server state first;
+pending/paid/null payment status cannot initiate another attempt. The Backend's
+pending/success constraints remain the final protection across tabs/reloads.
+
+The user separately approved two customer rental reads: GET /api/rentals/ and
+GET /api/rentals/{uuid}/. They use explicit SessionAuthentication and existing
+IsClientOwner/ClientOwnedQuerysetMixin. Current active Customer and stored
+Reservation ownership are checked; staff/superuser have no ownership bypass.
+Read output contains public rental/financial fields only, no phone/provider IDs.
+The UI also unmounts rental histories/timers and ignores late replies on logout
+or account change. Models, write services and employee permissions are unchanged.
+Fresh real ownership/CSRF/replay/concurrent-request and browser lifecycle evidence
+is in [S3-P6](s3-p6-report.md); external approvals are still required.
