@@ -257,7 +257,9 @@ class RentalStartApiTests(RentalStartFixtures, TestCase):
         self.assertEqual(repeat.status_code, 200, repeat.data)
         self.assertEqual(first.data, repeat.data)
         self.assertEqual(set(first.data), {"id", "reservation_id", "product_item_id", "status",
-            "started_at", "started_by_employee_id", "tariff_id", "hourly_rate_applied"})
+            "started_at", "started_by_employee_id", "tariff_id", "hourly_rate_applied", "contract_id",
+            "contract_status", "contract_current_end_at", "contract_can_issue", "contract_requires_attention"})
+        self.assertIsNone(first.data["contract_id"])
         self.assertEqual(first.data["hourly_rate_applied"], "125.50")
         self.assertNotIn(self.method.external_id, str(first.data))
         self.assertEqual(Rental.objects.count(), 1)

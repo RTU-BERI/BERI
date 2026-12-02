@@ -103,6 +103,8 @@ def _lock_rental(rental_id):
     ).get(pk=rental_id)
     if rental.reservation.customer_account_id != customer.pk:
         raise PaymentServiceError("Rental ownership changed.")
+    if getattr(rental.reservation, "contract", None) is not None:
+        raise PaymentServiceError("Contract rentals are paid through the contract lifecycle.")
     if rental.status != Rental.Status.COMPLETED:
         raise PaymentServiceError("Rental is not completed.")
     amount = rental.final_amount

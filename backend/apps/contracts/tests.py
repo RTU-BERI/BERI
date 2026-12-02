@@ -24,10 +24,10 @@ from apps.academic_test_support import AcademicFixtures, ACADEMIC_TABLES, insert
 
 
 class ContractFoundationTests(AcademicFixtures, TestCase):
-    def test_exact_ten_new_models_and_legacy_twenty_one(self):
+    def test_academic_models_with_transition_journal_and_legacy_twenty_one(self):
         academic=[m for m in apps.get_models() if m._meta.db_table in ACADEMIC_TABLES]
-        self.assertEqual(len(academic),10)
-        self.assertEqual(len([m for m in apps.get_models() if m._meta.app_config.name.startswith("apps.")]),31)
+        self.assertEqual(len(academic),11)
+        self.assertEqual(len([m for m in apps.get_models() if m._meta.app_config.name.startswith("apps.")]),32)
         for model in academic:
             self.assertIsInstance(model._meta.pk,models.UUIDField)
             self.assertEqual(model._meta.base_manager_name,"objects")
@@ -38,7 +38,7 @@ class ContractFoundationTests(AcademicFixtures, TestCase):
     def test_only_five_new_initial_migrations_and_no_cycles(self):
         loader=MigrationLoader(connection);loader.graph.ensure_not_cyclic()
         academic_labels={"integrations","contracts","contract_payments","documents","telegram_integration"}
-        self.assertEqual({key for key in loader.disk_migrations if key[0] in academic_labels}, {(label,"0001_initial") for label in academic_labels} | {("integrations","0002_remove_organization_ac_org_kpp_valid")})
+        self.assertEqual({key for key in loader.disk_migrations if key[0] in academic_labels}, {(label,"0001_initial") for label in academic_labels} | {("integrations","0002_remove_organization_ac_org_kpp_valid"), ("contracts", "0002_p1_contract_history")})
         self.assertNotIn(("contract_payments","0001_initial"),loader.graph.forwards_plan(("contracts","0001_initial")))
         self.assertIn(("integrations","0001_initial"),loader.graph.forwards_plan(("contracts","0001_initial")))
 
@@ -104,18 +104,19 @@ class ContractFoundationTests(AcademicFixtures, TestCase):
         self.contract.planned_start_at=self.now.replace(tzinfo=None)
         with self.assertRaises(ValidationError):self.contract.clean()
 
-    def test_new_routes_unavailable(self):
-        for route in ("/api/contracts/","/api/contracts/quote/","/api/documents/123/download/", "/api/telegram/link-token/","/api/internal/telegram/link/consume/"):
+    def test_other_pool_routes_stay_unavailable(self):
+        for route in (f"/api/contracts/{self.contract.pk}/pay/", "/api/documents/123/download/", "/api/telegram/link-token/","/api/internal/telegram/link/consume/"):
             with self.subTest(route=route),self.assertRaises(Resolver404):resolve(route)
 
-    def test_service_signatures_keyword_only_and_fail_closed(self):
+    def test_approved_service_signatures_are_keyword_only(self):
         services=importlib.import_module("apps.contracts.services")
-        for name,method in inspect.getmembers(services,inspect.isfunction):
-            if name=="academic_mutation_lock":continue
+        for name in services.__all__:
+            method = getattr(services, name)
+            if not inspect.isfunction(method) or name == "academic_mutation_lock":
+                continue
             parameters=inspect.signature(method).parameters
             self.assertTrue(parameters)
             self.assertTrue(all(p.kind==inspect.Parameter.KEYWORD_ONLY for p in parameters.values()))
-            with self.assertRaises(NotImplementedError):method(**dict.fromkeys(parameters))
         error=services.ContractError("conflict","Safe internal description")
         self.assertEqual(error.code,"conflict")
 

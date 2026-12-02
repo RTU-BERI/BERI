@@ -28,9 +28,13 @@ class EmployeeRentalReadTests(ReturnFixtures, TestCase):
         listing = self.client.get(self.list_url)
         self.assertEqual(listing.status_code, 200)
         self.assertEqual(len(listing.data), 1)
+        contract_fields = {"contract_id", "contract_status", "contract_current_end_at", "contract_can_issue",
+                           "contract_requires_attention"}
         self.assertEqual(set(listing.data[0]), {
             "id", "product_item_id", "product_name", "pickup_point_id", "status", "started_at",
-        })
+        } | contract_fields)
+        for field in contract_fields:
+            self.assertIsNone(listing.data[0][field])
         self.assertEqual(listing.data[0]["id"], str(self.rental.pk))
         detail = self.client.get(self.detail_url)
         self.assertEqual(detail.status_code, 200, detail.data)

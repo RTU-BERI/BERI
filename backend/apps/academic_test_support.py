@@ -16,7 +16,7 @@ from apps.telegram_integration.models import TelegramBinding, TelegramLinkToken,
 from apps.contracts.models import RentalContract
 
 ACADEMIC_TABLES = {
-    "organization", "exchange_rate", "rental_contract", "rental_extension",
+    "organization", "exchange_rate", "rental_contract", "rental_contract_transition", "rental_extension",
     "contract_payment", "rental_document", "telegram_binding", "telegram_link_token",
     "rental_notification", "telegram_action",
 }

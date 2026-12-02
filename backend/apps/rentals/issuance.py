@@ -6,6 +6,7 @@ from django.utils import timezone
 from apps.accounts.access import require_physical_access
 from apps.accounts.models import Account
 from apps.catalog.models import ProductTariff
+from apps.contracts.domain import ContractError, academic_mutation_lock, activate_contract, can_issue, reservation_contract
 from apps.inventory.models import ProductItem
 from apps.payments.models import Debt, PaymentMethod
 from apps.reservations.models import Reservation, ReservationItemAssignment
@@ -41,6 +42,7 @@ def _replayed_rental(rental, employee, expected_assignment_id):
 def start_rental(*, actor_account_id, reservation_id, expected_assignment_id):
     try:
         with transaction.atomic():
+            academic_mutation_lock()
             employee, snapshot, product = _source(
                 actor_account_id, reservation_id, expected_assignment_id, ISSUE_PERMISSIONS)
             # Общие Product/ПВ locks сериализуют выдачи ещё до проверки отсутствия Rental.
@@ -62,29 +64,41 @@ def start_rental(*, actor_account_id, reservation_id, expected_assignment_id):
             if reservation.customer_account_id != customer.pk:
                 raise ReservationConflict("Клиент брони изменился. Обновите данные.")
 
+            contract = getattr(reservation, "contract", None)
+            method_filter = {"is_default": True} if contract is None else {"pk": contract.payment_method_id}
             method = PaymentMethod.objects.select_for_update(no_key=True).filter(
-                customer_account=customer, is_default=True, status=PaymentMethod.Status.ACTIVE,
+                customer_account=customer, status=PaymentMethod.Status.ACTIVE, **method_filter,
                 verification_status=PaymentMethod.VerificationStatus.CONFIRMED,
             ).first()
             if method is None:
-                raise ReservationConflict("Нет допустимого платежного средства по умолчанию.")
+                if contract is None:
+                    raise ReservationConflict("Нет допустимого платежного средства по умолчанию.")
+                raise ReservationConflict("Нет допустимого платежного средства для выдачи.")
             try:
                 method.full_clean()
             except ValidationError as error:
                 raise ReservationConflict("Платежное средство не прошло проверку данных.") from error
 
-            lookup_time = timezone.now()
-            tariff = ProductTariff.objects.select_for_update(no_key=True).filter(
-                models.Q(valid_to__isnull=True) | models.Q(valid_to__gt=lookup_time),
-                product=product, valid_from__lte=lookup_time,
-            ).first()
+            tariffs = ProductTariff.objects.select_for_update(no_key=True).filter(product=product)
+            if contract is None:
+                lookup_time = timezone.now()
+                tariff = tariffs.filter(
+                    models.Q(valid_to__isnull=True) | models.Q(valid_to__gt=lookup_time),
+                    valid_from__lte=lookup_time,
+                ).first()
+            else:
+                tariff = tariffs.filter(pk=contract.tariff_id).first()
+                contract = reservation_contract(reservation_id)
             # Все ожидающие row locks получены: срок и тариф проверяются на фактический момент.
             require_physical_access(employee.account, reservation.pickup_point_id, ISSUE_PERMISSIONS)
             now = timezone.now()
-            if not is_reservation_active(reservation, at=now):
-                raise ReservationConflict("Бронь завершена или просрочена.")
-            if tariff is None or not (tariff.valid_from <= now and (tariff.valid_to is None or now < tariff.valid_to)):
-                raise ReservationConflict("На момент выдачи нет действующего тарифа. Обновите данные.")
+            if contract is None:
+                if not is_reservation_active(reservation, at=now):
+                    raise ReservationConflict("Бронь завершена или просрочена.")
+                if tariff is None or not (tariff.valid_from <= now and (tariff.valid_to is None or now < tariff.valid_to)):
+                    raise ReservationConflict("На момент выдачи нет действующего тарифа. Обновите данные.")
+            elif not can_issue(contract, now) or tariff is None:
+                raise ReservationConflict("Для выдачи нужен оплаченный действующий договор.")
             inspection = _existing_inspection(reservation, assignment, item, now)
             if (inspection is None or not inspection.condition_ok or not inspection.completeness_ok
                     or inspection.problems.exists()):
@@ -94,8 +108,9 @@ def start_rental(*, actor_account_id, reservation_id, expected_assignment_id):
                 raise ReservationConflict("У клиента есть открытая задолженность.")
 
             # Фиксируем ставку и одно время события; окончание и стоимость здесь не определяются.
+            rate = tariff.hourly_rate if contract is None else contract.hourly_rate_applied
             rental = Rental(reservation=reservation, product_item=item, payment_method=method,
-                tariff=tariff, hourly_rate_applied=tariff.hourly_rate,
+                tariff=tariff, hourly_rate_applied=rate,
                 started_by_employee=employee, started_at=now, status=Rental.Status.ACTIVE)
             models.Model.save(rental, force_insert=True)
             reservation.status = Reservation.Status.FULFILLED
@@ -104,7 +119,11 @@ def start_rental(*, actor_account_id, reservation_id, expected_assignment_id):
             assignment.released_at = now
             models.Model.save(assignment, update_fields=("released_at",))
             _set_item_status(item, ProductItem.Status.RENTED, now)
+            if contract is not None:
+                activate_contract(contract_id=contract.pk, rental_id=rental.pk)
             return rental, True
+    except ContractError as error:
+        raise ReservationConflict(error.message) from error
     except (OperationalError, IntegrityError) as error:
         # Конфликт разбирается после отката всей транзакции, а не после частичной выдачи.
         _database_conflict(error)

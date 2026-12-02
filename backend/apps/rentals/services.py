@@ -8,6 +8,8 @@ from django.db import IntegrityError, OperationalError, models, transaction
 from django.utils import timezone
 
 from apps.accounts.access import require_physical_access
+from apps.contracts.domain import academic_mutation_lock, can_issue, cancel_unpaid, mark_attention, reservation_contract
+from apps.contracts.models import RentalContract
 from apps.accounts.models import Account, Employee
 from apps.catalog.models import Product, ProductComponent
 from apps.inventory.models import ProductItem, ProductItemLocationHistory, _location_state
@@ -132,9 +134,14 @@ def _locked_booking(reservation_id, snapshot, expected_assignment_id, item_ids):
     }
     # Every potentially waiting row lock precedes the deadline decision.
     now = timezone.now()
+    contract = getattr(reservation, "contract", None)
+    if contract is None or contract.status == RentalContract.Status.AWAITING_PAYMENT:
+        eligible = is_reservation_active(reservation, at=now)
+    else:
+        eligible = reservation.status == Reservation.Status.ACTIVE and can_issue(contract, now)
     if (reservation.assigned_product_item_id != snapshot["assigned_product_item_id"]
             or reservation.pickup_point_id != snapshot["pickup_point_id"]
-            or not is_reservation_active(reservation, at=now)):
+            or not eligible):
         raise ReservationConflict("Бронь завершена, просрочена или назначение изменилось.")
     if not assignments or assignments[-1].pk != expected_assignment_id:
         raise ReservationConflict("Назначение устарело. Обновите бронь.")
@@ -201,6 +208,7 @@ def record_pre_issue(*, actor_account_id, reservation_id, expected_assignment_id
     problems = [] if problems is None else problems
     try:
         with transaction.atomic():
+            academic_mutation_lock()
             employee, snapshot, product = _source(
                 actor_account_id, reservation_id, expected_assignment_id, INSPECT_PERMISSIONS)
             normalized = _observation(product.pk, condition_ok, completeness_ok, comment, problems)
@@ -239,6 +247,7 @@ def replace_after_inspection(*, actor_account_id, reservation_id, expected_assig
         raise ValidationError("При отказе от замены не указывайте новый экземпляр.")
     try:
         with transaction.atomic():
+            academic_mutation_lock()
             employee, snapshot, product = _source(
                 actor_account_id, reservation_id, expected_assignment_id, REPLACE_PERMISSIONS)
             normalized = _observation(product.pk, condition_ok, completeness_ok, comment, problems)
@@ -274,11 +283,18 @@ def replace_after_inspection(*, actor_account_id, reservation_id, expected_assig
                 raise ReservationConflict("Новый экземпляр уже занят или использовался в этой брони.")
             if new is None and completion_reason is None:
                 raise ValidationError({"completion_reason": "Для отмены необходима явная причина."})
+            contract = reservation_contract(reservation_id)
+            if contract is not None:
+                reservation.contract = contract
             inspection = _insert_observation(reservation, employee, old, now,
                                              condition_ok, completeness_ok, comment, normalized)
             _set_item_status(old, ProductItem.Status.UNAVAILABLE, now)
             old.status_reason = reason
             models.Model.save(old, update_fields=("status_reason",))
+            if new is None and contract is not None and contract.status == RentalContract.Status.PAID:
+                # The open assignment also prevents movement or reuse of the quarantined item.
+                mark_attention(contract, "paid_replacement_declined" if decline_replacement else "paid_no_replacement")
+                return inspection, reservation, assignment
             assignment.released_at = now
             models.Model.save(assignment, update_fields=("released_at",))
             if new is not None:
@@ -295,6 +311,7 @@ def replace_after_inspection(*, actor_account_id, reservation_id, expected_assig
             reservation.cancelled_at = reservation.completed_at = now
             models.Model.save(reservation, update_fields=(
                 "status", "completion_reason", "cancelled_at", "completed_at"))
+            cancel_unpaid(contract, at=now, event="pre_issue_cancelled")
             return inspection, reservation, assignment
     except (OperationalError, IntegrityError) as error:
         _database_conflict(error)
