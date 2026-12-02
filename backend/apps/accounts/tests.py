@@ -326,9 +326,12 @@ class AccountPostgreSQLTests(TestCase):
                 "inspection_problem",
                 "payment",
                 "debt",
+                "organization", "exchange_rate", "rental_contract", "rental_extension",
+            "contract_payment", "rental_document", "telegram_binding", "telegram_link_token",
+            "rental_notification", "telegram_action",
             },
         )
-        self.assertEqual(len(domain_models), 21)
+        self.assertEqual(len(domain_models), 31)
 
 
 class DatabaseLayerCompatibilityTests(TestCase):
@@ -385,7 +388,7 @@ class DatabaseLayerCompatibilityTests(TestCase):
                     importlib.import_module(config.name + '.admin')
                     domain.extend(config.get_models())
             admin.autodiscover()
-            assert len(domain) == 21
+            assert len(domain) == 31
             assert get_user_model() is Account
             assert admin.site.is_registered(Account)
             assert admin.site.is_registered(Employee)
@@ -434,7 +437,7 @@ class DatabaseLayerCompatibilityTests(TestCase):
             for model in state.apps.get_models()
             if model._meta.app_label in labels
         }
-        self.assertEqual(len(historical), 21)
+        self.assertEqual(len(historical), 31)
         self.assertEqual(historical, current)
         historical_account = state.apps.get_model("accounts", "Account")
         manager = historical_account._default_manager

@@ -195,6 +195,9 @@ class RentalSchemaTests(TestCase):
             "reservation_item_assignment", "payment_method", "rental",
             "inspection", "inspection_problem",
             "payment", "debt",
+            "organization", "exchange_rate", "rental_contract", "rental_extension",
+            "contract_payment", "rental_document", "telegram_binding", "telegram_link_token",
+            "rental_notification", "telegram_action",
         }
         infrastructure = {
             "account_groups", "account_user_permissions", "auth_group",
@@ -206,7 +209,7 @@ class RentalSchemaTests(TestCase):
         )
         with connection.cursor() as cursor:
             cursor.execute("SELECT count(*) FROM django_migrations")
-            self.assertEqual(cursor.fetchone()[0], 30)
+            self.assertEqual(cursor.fetchone()[0], 36)
 
 
 class RentalModelTests(FixtureMixin, TestCase):
