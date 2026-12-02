@@ -1,0 +1,25 @@
+/* Desktop only; values match the existing reservations/catalogue surfaces. */
+main.rentals-page{display:block;max-width:1180px;min-width:960px;margin:16px auto 60px;padding:0 32px;min-height:640px;overflow-wrap:anywhere}
+.rentals-page .rentals-heading{padding:24px 0 26px;border-top:1px solid #dce3d6}
+.rentals-page h1{font-size:44px;letter-spacing:-1.5px;margin:12px 0}
+.rentals-page .rentals-heading>p:last-child{color:#69776e;font-size:16px;margin:0}
+.rentals-page h2{font-size:21px;line-height:1.3;letter-spacing:-.4px;margin:0 0 12px}
+.rentals-page h3{font-size:18px;line-height:1.3;letter-spacing:-.4px;margin:0 0 12px}
+.rentals-page .rental-debts{display:grid;gap:16px;margin-top:32px}
+.rentals-page .rental-debts>p{margin:0}
+.rentals-page .rental-debt{background:#fff;border:1px solid #e1e5d8;border-radius:18px;padding:24px;min-width:0}
+.rentals-page .rental-debt p,.rentals-page dl{font-size:14px}
+.rentals-page .rental-muted{color:#69776e;font-size:13px}
+.rentals-page dl>div{display:flex;gap:16px;margin:7px 0}
+.rentals-page dt{color:#69776e;min-width:160px}
+.rentals-page dd{margin:0;font-variant-numeric:tabular-nums}
+.rentals-page .rental-actions{display:flex;flex-wrap:wrap;gap:12px}
+.rentals-page .rental-confirm{margin-top:16px;padding-top:16px;border-top:1px solid #e1e5d8}
+.rentals-page .rental-history,.rentals-page .rental-history>section{display:grid;gap:24px}
+.rentals-page .rental-card{display:grid;grid-template-columns:180px minmax(0,1fr);gap:24px;background:#fff;border:1px solid #e1e5d8;border-radius:18px;padding:24px;min-width:0}
+.rentals-page .rental-card>.product-page__image{height:180px;border:1px solid #e1e5d8;border-radius:18px;overflow:hidden}
+.rentals-page .rental-card p{font-size:14px;margin:8px 0}
+.rentals-page .rental-card h4{font-size:16px;margin:20px 0 12px}
+.rentals-page .rental-card details{font-size:14px;margin:16px 0}
+.rentals-page .rental-card summary{cursor:pointer}
+.rentals-page .rental-debt:target{outline:2px solid #466e51;outline-offset:3px}

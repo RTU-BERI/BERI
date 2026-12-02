@@ -14,7 +14,7 @@ export function LoginPage() {
     event.preventDefault(); setBusy(true); setError(null);
     try {await auth.login({phone, password}); setPassword('');
       const returnTo: unknown = location.state?.returnTo;
-      if (typeof returnTo === 'string' && /^(?:\/my-reservations|\/products\/[1-9]\d*(?:\?pickup_point=[1-9]\d*)?)$/.test(returnTo)) navigate(returnTo, {replace: true});
+      if (typeof returnTo === 'string' && /^(?:\/my-reservations|\/my-rentals|\/products\/[1-9]\d*(?:\?pickup_point=[1-9]\d*)?)$/.test(returnTo)) navigate(returnTo, {replace: true});
     }
     catch (e) {setError(e instanceof ApiError ? e : new ApiError('unknown', 'Не удалось войти. Повторите попытку.'));}
     finally {setBusy(false);}
