@@ -187,7 +187,8 @@ class FinancialSchemaTests(TestCase):
         with connection.cursor() as cursor:
             cursor.execute("SELECT app, name FROM django_migrations")
             migrations = cursor.fetchall()
-        self.assertEqual(len(migrations), 37)
+        self.assertEqual(len(migrations), 38)
+        self.assertIn(("contract_payments", "0002_exact_extension_duration"), migrations)
         self.assertIn(("payments", "0003_payment_idempotency_key"), migrations)
 
 

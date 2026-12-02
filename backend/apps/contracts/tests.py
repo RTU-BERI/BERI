@@ -38,7 +38,7 @@ class ContractFoundationTests(AcademicFixtures, TestCase):
     def test_only_five_new_initial_migrations_and_no_cycles(self):
         loader=MigrationLoader(connection);loader.graph.ensure_not_cyclic()
         academic_labels={"integrations","contracts","contract_payments","documents","telegram_integration"}
-        self.assertEqual({key for key in loader.disk_migrations if key[0] in academic_labels}, {(label,"0001_initial") for label in academic_labels} | {("integrations","0002_remove_organization_ac_org_kpp_valid"), ("contracts", "0002_p1_contract_history")})
+        self.assertEqual({key for key in loader.disk_migrations if key[0] in academic_labels}, {(label,"0001_initial") for label in academic_labels} | {("integrations","0002_remove_organization_ac_org_kpp_valid"), ("contracts", "0002_p1_contract_history"), ("contract_payments", "0002_exact_extension_duration")})
         self.assertNotIn(("contract_payments","0001_initial"),loader.graph.forwards_plan(("contracts","0001_initial")))
         self.assertIn(("integrations","0001_initial"),loader.graph.forwards_plan(("contracts","0001_initial")))
 
@@ -105,7 +105,7 @@ class ContractFoundationTests(AcademicFixtures, TestCase):
         with self.assertRaises(ValidationError):self.contract.clean()
 
     def test_other_pool_routes_stay_unavailable(self):
-        for route in (f"/api/contracts/{self.contract.pk}/pay/", "/api/documents/123/download/", "/api/telegram/link-token/","/api/internal/telegram/link/consume/"):
+        for route in ("/api/documents/123/download/", "/api/telegram/link-token/","/api/internal/telegram/link/consume/"):
             with self.subTest(route=route),self.assertRaises(Resolver404):resolve(route)
 
     def test_approved_service_signatures_are_keyword_only(self):
