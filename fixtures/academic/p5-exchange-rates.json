@@ -1,0 +1,27 @@
+{
+  "rates": [
+    {
+      "currency": "USD",
+      "nominal": 1,
+      "value_rub": "90.00000000",
+      "rate_date": "2026-12-02",
+      "fetched_at": "2026-12-02T10:00:00Z",
+      "stale": false
+    },
+    {
+      "currency": "EUR",
+      "nominal": 1,
+      "value_rub": "100.00000000",
+      "rate_date": "2026-12-02",
+      "fetched_at": "2026-12-02T10:00:00Z",
+      "stale": false
+    }
+  ],
+  "rate_date": "2026-12-02",
+  "stale": false,
+  "amount_rub": "3600.00",
+  "equivalents": {
+    "USD": "40.00",
+    "EUR": "36.00"
+  }
+}

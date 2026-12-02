@@ -1,3 +1,23 @@
+# AC-P5 — интеграции учебной ветки
+
+02.12.2026, feature/ac-integrations от5bbd6ed (AC-FOUNDATION merged PR28).
+Реализованы три защищённых Session GET для DaData/ЦБ, локальная подпись адресов,
+сервисы snapshot/token для P1, Decimal-пересчёт/cache/fallback и команда
+`python manage.py refresh_exchange_rates`. Модели/миграции/публичные ORM guards,
+Frontend и бизнес-логика P1–P4 не менялись.
+
+[API и P1/P6 контракты](docs/API.md#ac-p5-integrations) ·
+[настройка ключа/запуск](docs/academic-setup.md#ac-p5) ·
+[фактические проверки и оговорки](docs/ac-p5-report.md).
+DaData без локального API key даёт безопасную503, остальная система запускается.
+Live ЦБ проверен; live DaData не заявляется без ключа. Учебная БД только
+beri_academic, отдельный project/volume/порт55433. Не использовать основной compose.
+Исторические документы/результаты ниже сохранены, не подменяют текущий отчёт.
+Commit только после согласования, push/PR/merge самостоятельно не выполняются;
+PR только в academic/rental-contracts, не main/develop.
+
+---
+
 # БЕРИ — учебная адаптация AC-FOUNDATION
 
 02.12.2026. Отдельная ветка feature/ac-foundation от35be058 (merge PR27).

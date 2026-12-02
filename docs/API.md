@@ -1,3 +1,134 @@
+<a id="ac-p5-integrations"></a>
+# AC-P5 — действующие интеграции учебной ветки
+
+02.12.2026, base5bbd6ed (merge PR28). Эта запись уточняет исторический статус
+AC-FOUNDATION ниже: **реализованы только три P5 GET**, остальные новые бизнес-API
+остаются будущими. Основной контракт не меняется. SessionAuthentication,
+актуальный is_active=True/account_type=customer; staff/superuser не обходят роль.
+Organization — общий cache публичных реквизитов ЮЛ, не персональный объект клиента.
+HEAD/OPTIONS поддерживаются; POST/PUT/PATCH/DELETE не предоставляют writers.
+Ответы P5 `Cache-Control: private, no-store`; изменения ролей учитываются по БД.
+
+| GET | Query | Ответ |
+|---|---|---|
+| /api/integrations/organizations/ | inn: ровно10 ASCII-цифр, без checksum-правила;12цифр ИП не поддерживаются | {organizations:[Organization DTO]}, [] при отсутствии |
+| /api/integrations/addresses/ | query:3–200символов после trim, без управляющих символов | {suggestions:[{value,fias_id,address_token}]}, максимум10 |
+| /api/integrations/exchange-rates/ | amount необязателен | {rates,rate_date,stale,amount_rub,equivalents} |
+
+Дубли query parameter и неизвестные параметры →400; пользовательский URL, роль,
+цена как источник платежа, API key и реквизиты записи не принимаются.
+amount —1–10 ASCII-цифр, опционально точка и1–2цифры; диапазон0…9999999999.99.
+Экспонента, знак, NaN/Infinity, десятичная запятая/лишние знаки отвергаются.
+Отсутствующий amount даёт amount_rub=null/equivalents=null, не0.00.
+
+## P6: точные формы
+
+Только синтетический пример организаций:
+
+```json
+{"organizations":[{"id":"00000000-0000-4000-8000-000000000006","inn":"0000000000","kpp":"","ogrn":"0000000000000","name":"Синтетическое учебное ЮЛ","legal_address":"Синтетический адрес","fetched_at":"2026-12-02T10:00:00Z","source":"dadata"}]}
+```
+
+Несколько филиалов возвращаются все; пользователь явно выбирает UUID.
+Пустой/отсутствующий КПП нормализован в'', буквенные позиции не запрещены новым
+regex. IP/чужой INN не сохраняются. Невалидные подходящие варианты пропускаются;
+если весь matching-ответ испорчен,503, а не вымышленные реквизиты. Противоречивые
+дубли одной пары inn/kpp →503. Повтор обновляет тот же UUID, старые snapshots
+договоров не пересчитываются. Хранятся только необходимые поля, не rawresponse.
+
+```json
+{"suggestions":[{"value":"Синтетический адрес","fias_id":null,"address_token":"<server-signed-opaque-token>"}]}
+```
+
+Нет FIAS →null, не фиктивный UUID. Токен содержит подписанный snapshot value/fias_id;
+это не шифрование. P6 передаёт address_token в party_input P1, не объявляет
+произвольный адрес проверенным. Токен не подтверждает личность/проживание.
+Подпись Django signing, salt `beri.academic.address.v1`, max_age900s.
+Ограничение token32768символов покрывает JSON-escaped адрес до1000Unicode-символов.
+Не хранить/не отправлять адреса и токены в analytics/логи.
+
+Синтетический пример справочного курса (не runtime fallback):
+
+```json
+{"rates":[{"currency":"USD","nominal":1,"value_rub":"90.00000000","rate_date":"2026-12-02","fetched_at":"2026-12-02T10:00:00Z","stale":false},{"currency":"EUR","nominal":1,"value_rub":"100.00000000","rate_date":"2026-12-02","fetched_at":"2026-12-02T10:00:00Z","stale":false}],"rate_date":"2026-12-02","stale":false,"amount_rub":"3600.00","equivalents":{"USD":"40.00","EUR":"36.00"}}
+```
+
+RUB×nominal/value_rub, Decimal/ROUND_HALF_UP, без float. value_rub имеет8знаков,
+денежные строки —2. rate_date берётся из XML. Отображать stale и дату; USD/EUR
+только информационные, не сумма списания. Последняя полная пара одной даты читается
+одним SQL snapshot; неполные/разнодатные пары не объединяются. Возраст cache
+считается по наиболее старому fetched_at пары, более36h →stale.
+Холодный/старый cache допускает один bounded refresh; при сбое — старая полная пара,
+при её отсутствии503. Редактирование процесса/потоков не создаёт hardcoded rates.
+
+## Ошибки и ограничения запросов
+
+```json
+{"code":"upstream_unavailable","detail":"Внешний сервис временно недоступен."}
+```
+
+400 invalid_input;403 permission_denied;429 rate_limited;503 upstream_unavailable.
+Поле detail безопасное, без внешнего body/key/headers/traceback. Для отсутствующего
+ключа/плохого JSON/HTTP401/403/429/5xx/timeout DaData —503, не собственный429.
+429 означает только локальный бюджет. GET не требует CSRF; сессия используется
+штатная, новые unsafe операции не добавлены.
+
+DaData:30 **реальных попыток** на аккаунт за фиксированную UTC-минуту, общий бюджет
+organization/address. Ошибки провайдера тоже считаются; invalid input/нет ключа —нет.
+При configured LocMemCache счётчик атомарен внутри процесса; между worker-процессами
+не общий, после restart/eviction сбрасывается, на границе минут возможен burst.
+Это demo-ограничение, не distributed anti-abuse гарантия. P6 debounce/retry не должен
+бесконечно повторять429/503. Никаких автоматических сетевых retry в Backend нет.
+
+ЦБ: один in-flight refresh на учебную PostgreSQL через session advisory lock
+(42612026,5), не DB transaction. Авто-refresh дополнительно не чаще1раза/60s на
+процесс через cache.add. После успеха свежий cache перечитывается; при параллельном
+обновлении можно получить сохранённую stale пару/503, повторить позже. При нескольких
+workers неудачные попытки ограничены их локальными cooldown, не глобальным60s budget.
+Синхронная management command — явный ручной refresh и не ограничивается auto cooldown.
+
+## P1: внутренние сервисы, без внешнего HTTP
+
+```python
+from apps.integrations.services import get_organization_snapshot, verify_address_token
+from apps.integrations.errors import IntegrationError
+
+organization = get_organization_snapshot(organization_id)
+# JSON-compatible dict:
+# organization_id, inn, kpp, ogrn, name, legal_address, fetched_at (UTC ISO string)
+# representative_name и phone добавляет P1 из своего проверенного контекста.
+address = verify_address_token(token)
+# {"value": "...", "fias_id": "<canonical UUID>" or None}
+```
+
+Оба доступны внутри транзакции P1: нет HTTP/refresh и создания договора. Organization
+читается из сохранённой БД, пользовательские поля не становятся доверенным snapshot.
+P1 проверяет своего customer и сохраняет независимый party_snapshot. Ошибки имеют
+IntegrationError.code/detail/status: неверный UUID/token/payload/expired →invalid_input400,
+отсутствующая Organization →not_found404. Не отдавать произвольные traceback наружу.
+P5 не импортирует P1/P2/P3/P4; source='dadata' означает источник реквизитов, не проверку
+личности представителя или полномочий подписанта.
+
+## IO и persistence
+
+Фиксированные официальные HTTPS URLs, timeout5s **на socket IO**, тело≤1MiB;
+это не обещание жёсткого wall-clock SLA. Redirects запрещены, TLS не отключается.
+XML с DTD/entities, дубли/неполная пара, плохие значения →отказ до persistence.
+Внешний HTTP запрещён внутри atomic/manual autocommit-off. Organization и Rates
+пишутся только узкими частными parameterized ON CONFLICT writers с model validation,
+короткими atomic и исходными SQL constraints. Все публичные writers/общие guards
+неизменны. Пара валют записывается целиком, история других дат сохраняется.
+
+Локальный SQL-debug не записывает DaData-поля (existing private_queries), _request
+помечает sensitive locals для production error reports (не гарантия debug-страниц при DEBUG=True); django.server не пишет query strings P5, включая encoded
+prefix. Reverse proxy/инфраструктурные/сторонние логи нужно настроить аналогично;
+универсальную production-redaction каркас не обещает.
+
+Настройка/команда — [academic-setup.md](academic-setup.md#ac-p5), результаты —
+[ac-p5-report.md](ac-p5-report.md), примеры — [P5 fixtures](../fixtures/academic/p5-README.md).
+
+---
+
 # Учебные API — статус AC-FOUNDATION
 
 02.12.2026: существующие endpoints ниже сохранены. Все новые договорные API

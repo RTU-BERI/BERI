@@ -210,3 +210,14 @@ AC_PRIVATE_DOCUMENT_ROOT = Path(env("AC_PRIVATE_DOCUMENT_ROOT", default="") or s
 # No MEDIA route maps this path. Keep real private documents outside the checkout.
 if BASE_DIR.parent == AC_PRIVATE_DOCUMENT_ROOT or BASE_DIR.parent in AC_PRIVATE_DOCUMENT_ROOT.parents:
     raise ImproperlyConfigured("AC_PRIVATE_DOCUMENT_ROOT must be outside the checkout.")
+
+
+# GET address/INN query strings must not enter the local runserver access log.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "filters": {"academic_integrations": {"()": "apps.integrations.privacy.IntegrationAccessFilter"}},
+    "formatters": {"academic_server": {"()": "django.utils.log.ServerFormatter", "format": "[{server_time}] {message}", "style": "{"}},
+    "handlers": {"academic_server": {"class": "logging.StreamHandler", "formatter": "academic_server", "filters": ["academic_integrations"]}},
+    "loggers": {"django.server": {"handlers": ["academic_server"], "level": "INFO", "propagate": False}},
+}

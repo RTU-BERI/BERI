@@ -108,3 +108,78 @@ P5→P1, P1→P2, P1/P2→P3, P1/P2/P3→P4, все→P6.
 Общие settings/urls/env/requirements/README/Specification/API меняются согласованно
 через координатора P5. Каждый пул сохраняет историю документа, повышает версию от
 фактического base и честно разделяет mocks/live и реализованные/будущие endpoints.
+
+
+<a id="ac-p5"></a>
+## AC-P5: DaData, ЦБ и передача P1/P6
+
+AC-FOUNDATION уже merged PR28. Реализованные три GET и helper signatures:
+[API](API.md#ac-p5-integrations); [результаты](ac-p5-report.md).
+Остальные будущие команды/бот/PDF из исходной инструкции по-прежнему не реализованы.
+
+### DaData без передачи секрета в чат
+
+1. Войти/создать свой аккаунт DaData и получить API-ключ в личном кабинете.
+2. Добавить `DADATA_API_KEY=...` в **существующий локальный** backend/.env учебной
+   копии. Это Token API key, не ключ в Frontend; не править .env.example и не
+   публиковать секрет/скриншот ключа. Проверить Git ignore и права0600.
+3. Перезапустить Django, чтобы settings прочитал значение. Не менять БД/прочие
+   секреты и не копировать основной .env. На этом Mac P5 backend/.env — ссылка на
+   прежний backend/.env AC-FOUNDATION; редактируется один существующий локальный файл.
+4. Авторизоваться активным customer через существующий session auth. Проверить
+   публичное ЮЛ и адресную подсказку без персональных квартир/ФИО. Например из
+   same-origin консоли уже открытого локального сайта:
+
+```javascript
+await (await fetch('/api/integrations/organizations/?inn=7707083893')).json();
+await (await fetch('/api/integrations/addresses/?query=' + encodeURIComponent('Москва'))).json();
+```
+
+Не выполнять это в произвольном стороннем сайте и не копировать cookie/token в чат.
+Та же адресная операция в пошаговой форме:
+
+```javascript
+const response = await fetch('/api/integrations/addresses/?query=' + encodeURIComponent('Москва'));
+const data = await response.json();
+```
+
+При отсутствии ключа/недоступности —503, не фальшивые реквизиты. Public test INN
+проверяется только по10цифрам;12цифр ИП не поддерживаются. Доступность и тарифные
+ограничения аккаунта DaData проверить владельцу перед demo. Пока ключ не настроен,
+тесты пользуются только синтетическими mocked HTTP, live DaData остаётся непроверенной.
+
+### ЦБ без ключа
+
+В том же изолированном учебном окружении:
+
+```bash
+cd backend
+python manage.py shell -c 'from django.db import connection; c=connection.cursor(); c.execute("SELECT current_database(),current_user"); print(c.fetchone())'
+# Убедиться: beri_academic и учебный пользователь.
+python manage.py refresh_exchange_rates
+```
+
+Команда не удаляет историю; ошибки завершаются ненулевым статусом. Запускать перед
+демонстрацией и ежедневно из своей обычной cron/планировщика ОС с корректным cwd,
+virtualenv и учебным .env. Пример cron для локального checkout (пути подставить):
+
+```cron
+0 9 * * * cd /absolute/academic-checkout/backend && /absolute/venv/bin/python manage.py refresh_exchange_rates
+```
+
+Cron сам здесь не устанавливался, фоновые задания/Celery/Redis не добавлялись.
+GET читает БД и ограниченно обновляет только холодный/старый cache; stale явно
+виден P6. RUB остаётся валютой оплаты, USD/EUR справочные. Курс не hardcoded.
+
+### Проверки P5
+
+```bash
+python manage.py check
+python manage.py makemigrations --check --dry-run
+python manage.py test apps.integrations --verbosity 2
+```
+
+Полный suite включает все12приложений — команда выше в этой инструкции сохранена.
+Django runner создаёт/удаляет test_beri_academic только в учебной PostgreSQL.
+Mocked provider tests и PostgreSQL races не доказывают live DaData; live ЦБ
+проверяется отдельно management command. Новых миграций в P5 нет.
