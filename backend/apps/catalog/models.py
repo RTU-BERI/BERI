@@ -459,7 +459,8 @@ class ProductTariff(models.Model):
         if errors:
             # Field errors exclude invalid bounds from ExclusionConstraint SQL.
             raise ValidationError(errors)
-        stored = _stored_instance(self, _validation_database(self))
+        using = _validation_database(self)
+        stored = _stored_instance(self, using)
         if stored is None:
             return
         for name in ("product", "hourly_rate", "valid_from", "created_at"):
@@ -469,11 +470,15 @@ class ProductTariff(models.Model):
         if stored.valid_to is not None and self.valid_to != stored.valid_to:
             errors["valid_to"] = "A closed tariff period cannot be changed."
         if self.valid_to is not None and self.valid_to != stored.valid_to:
+            contract = apps.get_model("contracts", "RentalContract")
             rental = apps.get_model("rentals", "Rental")
-            # Supported issuance locks this tariff before inserting Rental.
-            # Do not lock Rental here: payment/issuance locks flow toward it.
-            if rental._base_manager.using(_validation_database(self)).filter(
-                tariff_id=stored.pk, started_at__gte=self.valid_to
+            # Contract creation and ordinary issuance lock the tariff before saving their history.
+            if contract._base_manager.using(using).filter(
+                tariff_id=stored.pk, planned_start_at__gte=self.valid_to,
+            ).exists():
+                errors["valid_to"] = "The tariff must still cover every recorded contract start."
+            elif rental._base_manager.using(using).filter(
+                tariff_id=stored.pk, contract__isnull=True, started_at__gte=self.valid_to,
             ).exists():
                 errors["valid_to"] = "The tariff must still cover every recorded rental start."
         if errors:

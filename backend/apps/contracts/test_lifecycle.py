@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from django.contrib.auth.models import Permission
 from django.core import signing
+from django.core.exceptions import ValidationError
 from django.db import close_old_connections, connection, models, transaction
 from django.db.utils import NotSupportedError
 from django.test import TestCase, TransactionTestCase, override_settings
@@ -110,6 +111,38 @@ class ContractLifecycleTests(ContractFixtures, TestCase):
         self.assertNotIn(self.request["party_input"]["address_token"], contract.creation_fingerprint)
         with patch("apps.contracts.creation.verify_address_token", side_effect=AssertionError("revalidated token")):
             self.assertEqual(services.create_contract(**self.request)[0].pk, contract.pk)
+
+    def test_tariff_cannot_close_at_contract_start_before_issue(self):
+        contract, _ = services.create_contract(**self.request)
+        tariff = contract.tariff
+        tariff.valid_to = contract.planned_start_at
+
+        with self.assertRaises(ValidationError) as error:
+            tariff.save(update_fields=("valid_to",))
+
+        self.assertIn("valid_to", error.exception.message_dict)
+        tariff.refresh_from_db()
+        self.assertIsNone(tariff.valid_to)
+
+    def test_tariff_can_close_between_contract_start_and_physical_issue(self):
+        contract, _ = services.create_contract(**self.request)
+        self.settle_initial(contract)
+        self.grant_employee(self.actor)
+        args = self.issue_args(contract)
+        closure_at = contract.planned_start_at + timedelta(minutes=5)
+        issue_at = contract.planned_start_at + timedelta(minutes=10)
+        tariff = contract.tariff
+
+        with patch("django.utils.timezone.now", return_value=issue_at):
+            record_pre_issue(**args, condition_ok=True, completeness_ok=True)
+            rental, _ = start_rental(**args)
+            tariff.valid_to = closure_at
+            tariff.save(update_fields=("valid_to",))
+
+        tariff.refresh_from_db()
+        self.assertEqual(tariff.valid_to, closure_at)
+        self.assertEqual(rental.started_at, issue_at)
+        self.assertEqual(rental.tariff_id, tariff.pk)
 
     def test_creation_does_not_log_personal_snapshots_in_sql_debugging(self):
         marker = "synthetic-private-contract-name"
