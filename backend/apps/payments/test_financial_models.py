@@ -172,6 +172,9 @@ class FinancialSchemaTests(TestCase):
             "product_item_location_history", "reservation",
             "reservation_item_assignment", "payment_method", "rental",
             "inspection", "inspection_problem", "payment", "debt",
+            "organization", "exchange_rate", "rental_contract", "rental_extension",
+            "contract_payment", "rental_document", "telegram_binding", "telegram_link_token",
+            "rental_notification", "telegram_action",
         }
         infrastructure = {
             "account_groups", "account_user_permissions", "auth_group",
@@ -184,7 +187,7 @@ class FinancialSchemaTests(TestCase):
         with connection.cursor() as cursor:
             cursor.execute("SELECT app, name FROM django_migrations")
             migrations = cursor.fetchall()
-        self.assertEqual(len(migrations), 30)
+        self.assertEqual(len(migrations), 36)
         self.assertIn(("payments", "0003_payment_idempotency_key"), migrations)
 
 

@@ -1,0 +1,46 @@
+{
+  "id": "00000000-0000-4000-8000-000000000001",
+  "number": "AC-00000000000040008000000000000001",
+  "status": "paid",
+  "product_id": 1,
+  "pickup_point_id": 1,
+  "reservation_id": "00000000-0000-4000-8000-000000000002",
+  "rental_id": null,
+  "original_duration_days": 30,
+  "planned_start_at": "2026-12-02T10:00:00Z",
+  "planned_end_at": "2027-01-01T10:00:00Z",
+  "current_end_at": "2027-01-01T10:00:00Z",
+  "hourly_rate_applied": "5.00",
+  "initial_amount": "3600.00",
+  "total_paid_amount": "3600.00",
+  "currency": "RUB",
+  "party_type": "individual",
+  "party_snapshot": {
+    "full_name": "Учебный клиент",
+    "phone": "+12025550199",
+    "address": {
+      "value": "Синтетический адрес",
+      "fias_id": null
+    }
+  },
+  "lessor_snapshot": {
+    "name": "УЧЕБНЫЙ ОБРАЗЕЦ",
+    "address": "Синтетический адрес",
+    "inn": "0000000000"
+  },
+  "item_snapshot": {
+    "product_id": 1,
+    "product_name": "Учебный товар",
+    "pickup_point_id": 1,
+    "pickup_point_name": "Учебный ПВ",
+    "pickup_point_address": "Синтетический адрес"
+  },
+  "requires_attention": false,
+  "attention_reason": "",
+  "pending_kind": null,
+  "can_pay": false,
+  "can_extend": false,
+  "can_cancel": false,
+  "is_overdue": false,
+  "created_at": "2026-12-02T10:00:00Z"
+}

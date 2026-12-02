@@ -79,6 +79,11 @@ INSTALLED_APPS = [
     "apps.reservations.apps.ReservationsConfig",
     "apps.rentals.apps.RentalsConfig",
     "apps.payments.apps.PaymentsConfig",
+    "apps.integrations.apps.IntegrationsConfig",
+    "apps.contracts.apps.ContractsConfig",
+    "apps.contract_payments.apps.ContractPaymentsConfig",
+    "apps.documents.apps.DocumentsConfig",
+    "apps.telegram_integration.apps.TelegramIntegrationConfig",
 ]
 
 AUTH_USER_MODEL = 'accounts.Account'
@@ -184,3 +189,24 @@ SESSION_COOKIE_SECURE = not DEBUG or env.bool("DJANGO_COOKIE_SECURE", default=Tr
 CSRF_COOKIE_HTTPONLY = False
 CSRF_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE
+
+
+# Academic branch: fail closed even with the default manage.py settings.
+from django.core.exceptions import ImproperlyConfigured
+
+if DATABASES["default"]["NAME"] != "beri_academic":
+    raise ImproperlyConfigured("Academic settings require DB_NAME=beri_academic.")
+if str(DATABASES["default"]["PORT"]) == "55432":
+    raise ImproperlyConfigured("Academic PostgreSQL must use a separate port.")
+DATABASES["default"]["TEST"] = {"NAME": "test_beri_academic"}
+DADATA_API_KEY = env("DADATA_API_KEY", default="")
+AC_BOT_USERNAME = env("AC_BOT_USERNAME", default="")
+AC_BOT_SERVICE_TOKEN = env("AC_BOT_SERVICE_TOKEN", default="")
+AC_BACKEND_URL = env("AC_BACKEND_URL", default="http://127.0.0.1:8000")
+AC_LESSOR_NAME = env("AC_LESSOR_NAME", default="")
+AC_LESSOR_ADDRESS = env("AC_LESSOR_ADDRESS", default="")
+AC_LESSOR_INN = env("AC_LESSOR_INN", default="")
+AC_PRIVATE_DOCUMENT_ROOT = Path(env("AC_PRIVATE_DOCUMENT_ROOT", default="") or str(Path.home() / ".local" / "share" / "beri-academic" / "documents")).expanduser().resolve()
+# No MEDIA route maps this path. Keep real private documents outside the checkout.
+if BASE_DIR.parent == AC_PRIVATE_DOCUMENT_ROOT or BASE_DIR.parent in AC_PRIVATE_DOCUMENT_ROOT.parents:
+    raise ImproperlyConfigured("AC_PRIVATE_DOCUMENT_ROOT must be outside the checkout.")

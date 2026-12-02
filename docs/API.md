@@ -1,3 +1,16 @@
+# Учебные API — статус AC-FOUNDATION
+
+02.12.2026: существующие endpoints ниже сохранены. Все новые договорные API
+**пока только утверждённые контракты**, а не работающие маршруты. Их методы,
+JSON/DTO, авторизация и HTTP errors находятся в [academic-contracts.md](academic-contracts.md).
+Пять новых URLconf подключены, но пусты: нет fake success и вызова NotImplementedError
+по HTTP. Будущие владельцы: P1 contracts; P2 contract payments/extensions;
+P3 documents; P4 Telegram/internal; P5 integrations. Ничего из бизнес-пулов
+в каркасе не отмечается DONE. Исторический почасовой API ниже не гарантирует
+договорный hold/prepayment; адаптация этих writers относится к P1.
+
+---
+
 # BERI API — current public contracts
 
 Updated 2026-12-01 against develop `e4093ed708d0b552ea1add65bb6ccc95821d3372` (merged through PR #26). S3-P6 adds two separately approved customer rental GETs and consumes the existing debt/settlement API. Models, migrations and financial services are unchanged. Earlier contracts and dated results remain below.
