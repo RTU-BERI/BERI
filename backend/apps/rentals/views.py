@@ -9,6 +9,7 @@ from rest_framework.parsers import JSONParser
 from rest_framework.response import Response
 
 from apps.accounts.permissions import CanPerformPhysicalOperation, EmployeePickupPointQuerysetMixin
+from apps.contracts.serializers import employee_contract_fields
 from apps.reservations.models import Reservation, ReservationItemAssignment
 from apps.reservations.services import ReservationConflict
 from .issuance import ISSUE_PERMISSIONS, start_rental
@@ -51,6 +52,7 @@ class PreIssueInspectionView(EmployeePickupPointQuerysetMixin, GenericAPIView):
                 "expires_at": reservation.expires_at.isoformat(),
                 "expected_assignment_id": assignment.pk if assignment else None,
                 "inspections": InspectionSerializer(rows, many=True).data,
+                **employee_contract_fields(reservation),
             })
 
     def perform(self, request, operation):
@@ -71,6 +73,7 @@ class PreIssueInspectionView(EmployeePickupPointQuerysetMixin, GenericAPIView):
             "initial_product_item_id": reservation.initial_product_item_id,
             "assigned_product_item_id": reservation.assigned_product_item_id,
             "assignment_id": assignment.pk, "sequence_no": assignment.sequence_no,
+            **employee_contract_fields(reservation),
         })
 
     def post(self, request, pk):
@@ -115,7 +118,8 @@ class RentalStartView(EmployeePickupPointQuerysetMixin, GenericAPIView):
                 error.message_dict if hasattr(error, "message_dict") else error.messages) from error
         except ReservationConflict as error:
             return Response({"detail": str(error)}, status=409)
-        return Response(RentalSerializer(rental).data, status=201 if created else 200)
+        return Response({**RentalSerializer(rental).data, **employee_contract_fields(rental)},
+                        status=201 if created else 200)
 
 
 class RentalReturnView(EmployeePickupPointQuerysetMixin, GenericAPIView):
@@ -147,6 +151,7 @@ class RentalReturnView(EmployeePickupPointQuerysetMixin, GenericAPIView):
             return Response({"detail": str(error)}, status=409)
         return Response({
             **RentalReturnSerializer(rental).data,
+            **employee_contract_fields(rental),
             "item_status": returned_item_status(inspection),
             "inspection": InspectionSerializer(inspection).data,
         }, status=201 if created else 200)

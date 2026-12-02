@@ -41,6 +41,7 @@ class RentalContract(AcademicRecord):
     lessor_snapshot = models.JSONField()
     item_snapshot = models.JSONField()
     creation_key = models.UUIDField()
+    creation_fingerprint = models.CharField(max_length=64, blank=True)
     initial_paid_operation_ref = models.UUIDField(null=True, blank=True)
     pending_operation_ref = models.UUIDField(null=True, blank=True)
     pending_kind = models.CharField(max_length=9, choices=PendingKind.choices, null=True, blank=True)
@@ -84,4 +85,26 @@ class RentalContract(AcademicRecord):
             models.CheckConstraint(condition=(models.Q(status__in=["active", "completed"], rental__isnull=False, activated_at__isnull=False, activated_at__gte=models.F("paid_at")) | models.Q(status__in=["awaiting_payment", "payment_pending", "paid", "cancelled"], rental__isnull=True, activated_at__isnull=True)), name="ac_contract_activation_valid"),
             models.CheckConstraint(condition=(models.Q(status="completed", completed_at__isnull=False, completed_at__gte=models.F("activated_at")) | (~models.Q(status="completed") & models.Q(completed_at__isnull=True))), name="ac_contract_completion_valid"),
             models.CheckConstraint(condition=models.Q(updated_at__gte=models.F("created_at")), name="ac_contract_update_valid"),
+        ]
+
+
+class RentalContractTransition(AcademicRecord):
+    contract = models.ForeignKey(RentalContract, on_delete=models.PROTECT, related_name="transitions")
+    event = models.CharField(max_length=32)
+    from_status = models.CharField(max_length=20, choices=RentalContract.Status.choices, blank=True)
+    to_status = models.CharField(max_length=20, choices=RentalContract.Status.choices)
+    occurred_at = models.DateTimeField()
+    operation_ref = models.UUIDField(null=True, blank=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta(AcademicRecord.Meta):
+        db_table = "rental_contract_transition"
+        ordering = ("occurred_at", "pk")
+        indexes = [models.Index(fields=("contract", "occurred_at"), name="ac_transition_history_idx")]
+        constraints = [
+            models.CheckConstraint(
+                condition=(models.Q(from_status__in=["", *RentalContract.Status.values])
+                           & models.Q(to_status__in=RentalContract.Status.values)),
+                name="ac_transition_status_valid",
+            ),
         ]

@@ -9,6 +9,8 @@ from django.utils import timezone
 
 from apps.accounts.models import Account
 from apps.catalog.models import Product
+from apps.contracts.domain import academic_mutation_lock, cancel_unpaid, mark_attention, reservation_contract
+from apps.contracts.models import RentalContract
 from apps.inventory.models import ProductItem
 from apps.pickup_points.models import PickupPoint
 from apps.rentals.models import Rental
@@ -34,6 +36,17 @@ def _validate_target(model, pk, field):
 
 def _active_rentals_for_item(item_id):
     return Rental.objects.filter(product_item_id=item_id, status=Rental.Status.ACTIVE)
+
+
+def available_items(product_id, pickup_point_id):
+    open_assignments = ReservationItemAssignment.objects.filter(
+        product_item_id=models.OuterRef("pk"), released_at__isnull=True,
+    )
+    return ProductItem.objects.filter(
+        ~models.Exists(open_assignments),
+        ~models.Exists(_active_rentals_for_item(models.OuterRef("pk"))),
+        product_id=product_id, pickup_point_id=pickup_point_id, status=ProductItem.Status.AVAILABLE,
+    )
 
 
 def _set_item_status(item, status, now, *, reason=None):
@@ -104,19 +117,8 @@ def create_reservation(
                     return existing
                 raise ReservationConflict("UUID запроса уже использован.")
 
-            open_assignments = ReservationItemAssignment.objects.filter(
-                product_item_id=models.OuterRef("pk"),
-                released_at__isnull=True,
-            )
             item = (
-                ProductItem.objects.select_for_update()
-                .filter(
-                    ~models.Exists(open_assignments),
-                    ~models.Exists(_active_rentals_for_item(models.OuterRef("pk"))),
-                    product_id=product_id,
-                    pickup_point_id=pickup_point_id,
-                    status=ProductItem.Status.AVAILABLE,
-                )
+                available_items(product_id, pickup_point_id).select_for_update()
                 .order_by("pk")
                 .first()
             )
@@ -173,6 +175,7 @@ def is_reservation_active(
 @transaction.atomic
 def expire_reservation(reservation_id: UUID) -> bool:
     """Close a due reservation and its open assignment once, keeping their history."""
+    academic_mutation_lock()
     candidate = (
         Reservation.objects.filter(
             pk=reservation_id,
@@ -211,8 +214,24 @@ def expire_reservation(reservation_id: UUID) -> bool:
         )
         .first()
     )
+    contract = reservation_contract(reservation_id)
+    if contract is not None:
+        if contract.status == RentalContract.Status.PAID:
+            if item.status == ProductItem.Status.UNAVAILABLE:
+                mark_attention(contract, "paid_item_unavailable")
+            elif now >= contract.current_end_at:
+                mark_attention(contract, "paid_no_show")
+        if contract.status != RentalContract.Status.AWAITING_PAYMENT:
+            return False
+    expire_locked_reservation(reservation, item, assignment, contract, now=now)
+    return True
+
+
+def expire_locked_reservation(reservation, item, assignment, contract, *, now):
+    """Expire using the item, reservation, assignment and contract locks held by the caller."""
     if (
-        assignment is None
+        item is None
+        or assignment is None
         or assignment.assigned_at > now
         or item.pickup_point_id != reservation.pickup_point_id
         or item.status
@@ -231,11 +250,12 @@ def expire_reservation(reservation_id: UUID) -> bool:
     # A damaged item stays unavailable even after its assignment is closed.
     if item.status == ProductItem.Status.RESERVED:
         _set_item_status(item, ProductItem.Status.AVAILABLE, now)
-    return True
+    cancel_unpaid(contract, at=now, event="reservation_expired")
 
 @transaction.atomic
 def cancel_reservation(reservation_id: UUID) -> bool:
     """Cancel an active reservation and release its assigned item once."""
+    academic_mutation_lock()
     candidate = (
         Reservation.objects.filter(
             pk=reservation_id,
@@ -292,6 +312,10 @@ def cancel_reservation(reservation_id: UUID) -> bool:
     if assignment is None:
         raise ValidationError("Не найдена активная запись назначения экземпляра.")
 
+    contract = reservation_contract(reservation_id)
+    if contract is not None and contract.status != RentalContract.Status.AWAITING_PAYMENT:
+        raise ReservationConflict("Договор с оплатой или ожидающим платежом нельзя отменить.")
+
     assignment.released_at = now
     models.Model.save(assignment, update_fields=("released_at",))
 
@@ -307,4 +331,5 @@ def cancel_reservation(reservation_id: UUID) -> bool:
     if item.status == ProductItem.Status.RESERVED:
         _set_item_status(item, ProductItem.Status.AVAILABLE, now)
 
+    cancel_unpaid(contract, at=now, event="reservation_cancelled")
     return True

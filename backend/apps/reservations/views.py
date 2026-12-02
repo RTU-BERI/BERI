@@ -18,6 +18,7 @@ from apps.accounts.permissions import (
     IsClientOwner,
 )
 from apps.accounts.models import Account
+from apps.contracts.serializers import employee_contract_fields
 from apps.reservations.models import Reservation
 from apps.reservations.services import (
     ReservationConflict,
@@ -107,6 +108,11 @@ class ReservationCancelAPIView(ClientOwnedQuerysetMixin, GenericAPIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+class EmployeeReservationSerializer(ReservationSerializer):
+    def to_representation(self, reservation):
+        return {**super().to_representation(reservation), **employee_contract_fields(reservation)}
+
+
 class EmployeeReservationListAPIView(
     EmployeePickupPointQuerysetMixin,
     ListAPIView,
@@ -115,9 +121,10 @@ class EmployeeReservationListAPIView(
         "initial_product_item",
         "assigned_product_item",
         "customer_account",
+        "contract",
     ).order_by("-created_at")
 
-    serializer_class = ReservationSerializer
+    serializer_class = EmployeeReservationSerializer
     permission_classes = (CanPerformPhysicalOperation,)
     pickup_point_lookup = "pickup_point_id"
     required_permissions = ("accounts.view_employee",)

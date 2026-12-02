@@ -8,6 +8,7 @@ from rest_framework.response import Response
 
 from apps.accounts.permissions import CanPerformPhysicalOperation, EmployeePickupPointQuerysetMixin
 from apps.catalog.models import ProductComponent
+from apps.contracts.serializers import employee_contract_fields
 from .models import Inspection, Rental
 from .returns import returned_item_status
 from .serializers import InspectionSerializer, RentalReturnSerializer
@@ -22,9 +23,12 @@ class EmployeeRentalSummarySerializer(serializers.ModelSerializer):
         fields = ("id", "product_item_id", "product_name", "pickup_point_id", "status", "started_at")
         read_only_fields = fields
 
+    def to_representation(self, rental):
+        return {**super().to_representation(rental), **employee_contract_fields(rental)}
+
 
 class EmployeeRentalListView(EmployeePickupPointQuerysetMixin, GenericAPIView):
-    queryset = Rental.objects.select_related("reservation", "product_item__product")
+    queryset = Rental.objects.select_related("reservation", "product_item__product", "contract")
     pickup_point_lookup = "reservation__pickup_point_id"
     permission_classes = (CanPerformPhysicalOperation,)
     required_permissions = ("rentals.view_rental",)
@@ -55,6 +59,7 @@ class EmployeeRentalDetailView(EmployeeRentalListView):
                     return Response({"detail": "Сохранённый осмотр возврата не найден."}, status=409)
                 result = {
                     **RentalReturnSerializer(rental).data,
+                    **employee_contract_fields(rental),
                     "inspection": InspectionSerializer(inspection).data,
                     "item_status": returned_item_status(inspection),
                 }

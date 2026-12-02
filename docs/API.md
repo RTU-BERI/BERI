@@ -1,9 +1,28 @@
+<a id="ac-p1-contracts"></a>
+# AC-P1 — договоры
+
+Клиентские маршруты используют Django session и CSRF. Все ответы имеют `Cache-Control: private, no-store`. Доступ предоставляется активному клиенту, чтение и отмена ограничены его договорами. Суммы в ответах передаются десятичными строками с двумя знаками, даты договоров — ISO 8601 UTC с `Z`.
+
+| Метод и путь | Тело запроса | Успех |
+|---|---|---|
+| `POST /api/contracts/quote/` | `product_id`, `pickup_point_id`, `duration_days` | `200`, эти же поля плюс `hourly_rate_applied`, `initial_amount`, `currency`, `available_count`. Расчёт без бронирования |
+| `POST /api/contracts/` | Поля quote плюс `party_type`, `party_input`, `creation_key`, `expected_initial_amount` | `201` новый Contract DTO, `200` точный повтор |
+| `GET /api/contracts/` | — | `200`, массив Contract DTO в порядке `-created_at,id` |
+| `GET /api/contracts/{uuid}/` | — | `200`, Contract DTO |
+| `POST /api/contracts/{uuid}/cancel/` | `{}` | `200`, отменённый Contract DTO, включая повтор отмены |
+
+`duration_days` — целое число от 1 до 365. Сервер повторяет расчёт при оформлении. Для ФЛ `party_input` содержит `full_name`, `address_token` от P5. Для ЮЛ — `organization_id`, `representative_name`, `confirmed: true`. Телефон берётся из аккаунта. При повторе оформления используйте тот же UUID и те же параметры, включая исходный токен и ожидаемую цену. После успешного оформления точный повтор работает и по истечении срока токена. При смене параметров для того же ключа сервер возвращает `409 idempotency_conflict`. При изменении цены нового запроса — `409 stale_quote`.
+
+Поля Contract DTO и форматы соответствуют [§4.5 учебного контракта](academic-contracts.md#45-http-api-утверждённые-маршруты-и-json). Флаги `can_pay` и `can_cancel` отражают состояние и срок неоплаченной брони. Платёжный метод и долг проверяются при начале оплаты. `can_extend` также учитывает денежный лимит и ожидающий платёж. Ошибки имеют форму `{code, detail}`. `400 invalid_input` для неверных данных, `403 permission_denied` для отсутствия доступа, `404 not_found` для чужого или отсутствующего договора. Конфликты возвращают `409` с кодом `conflict`, `no_availability`, `invalid_state`, `payment_pending`, `stale_quote` или `idempotency_conflict`. При временной недоступности возвращается `503 upstream_unavailable`.
+
+Ответы существующих employee API содержат `contract_id`, `contract_status`, `contract_current_end_at`, `contract_can_issue`, `contract_requires_attention`. Для обычной брони или аренды эти поля равны `null`. `contract_can_issue` отражает состояние предоплаты, действующий срок и отсутствие ручного разбора. Положительный осмотр, актуальность назначения и права сотрудника проверяются при выполнении выдачи. Неисправный экземпляр по оплаченному договору при окончательном отказе от замены остаётся удержанным, а договор получает `requires_attention`.
+
+P2 использует [внутренние команды P1](academic-contracts.md#44-контракт-p1--p2--зависимость-только-p2-от-p1) внутри своей внешней транзакции. При начале и завершении каждого платежа первым действием вызывается `lock_contract_for_payment`. Строки Extension и Payment блокируются после Contract. Подтверждение платежа выполняется через внутренний интерфейс. Отмена и expiry используют ту же политику удержания, что выдача. Возврат при pending-продлении возвращает `409`, а успешный возврат сохраняет оплаченный итог в `Rental.final_amount`.
+
 <a id="ac-p5-integrations"></a>
 # AC-P5 — действующие интеграции учебной ветки
 
-02.12.2026, base5bbd6ed (merge PR28). Эта запись уточняет исторический статус
-AC-FOUNDATION ниже: **реализованы только три P5 GET**, остальные новые бизнес-API
-остаются будущими. Основной контракт не меняется. SessionAuthentication,
+02.12.2026, база `5bbd6ed` (merge PR #28). На этапе AC-P5 реализованы три GET ниже. SessionAuthentication,
 актуальный is_active=True/account_type=customer; staff/superuser не обходят роль.
 Organization — общий cache публичных реквизитов ЮЛ, не персональный объект клиента.
 HEAD/OPTIONS поддерживаются; POST/PUT/PATCH/DELETE не предоставляют writers.

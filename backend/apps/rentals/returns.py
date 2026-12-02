@@ -8,6 +8,8 @@ from django.utils import timezone
 
 from apps.accounts.access import require_physical_access
 from apps.catalog.models import Product
+from apps.contracts.domain import ContractError, academic_mutation_lock, complete_contract, reservation_contract
+from apps.contracts.models import RentalContract
 from apps.inventory.models import ProductItem, _location_state
 from apps.reservations.models import Reservation, ReservationItemAssignment
 from apps.reservations.services import ReservationConflict, _set_item_status
@@ -87,6 +89,7 @@ def complete_return(
 
     try:
         with transaction.atomic():
+            academic_mutation_lock()
             employee = _lock_employee(actor_account_id)
             snapshot = Rental.objects.filter(pk=rental_id).values(
                 "product_item_id", "product_item__product_id", "reservation__pickup_point_id",
@@ -118,12 +121,16 @@ def complete_return(
             ended_at = timezone.now()
             _validate_active_return(rental, reservation, item, ended_at)
             _validate_missing_components(product.pk, missing)
-            try:
-                final_amount = calculate_rental_cost(
-                    rental.started_at, ended_at, rental.hourly_rate_applied,
-                )
-            except ValueError as error:
-                raise ReservationConflict("Не удалось рассчитать итоговую стоимость аренды.") from error
+            contract = reservation_contract(reservation.pk)
+            if contract is None:
+                try:
+                    final_amount = calculate_rental_cost(rental.started_at, ended_at, rental.hourly_rate_applied)
+                except ValueError as error:
+                    raise ReservationConflict("Не удалось рассчитать итоговую стоимость аренды.") from error
+            else:
+                if contract.status != RentalContract.Status.ACTIVE or contract.pending_operation_ref is not None:
+                    raise ReservationConflict("Договор должен быть активным без ожидающего продления.")
+                final_amount = contract.total_paid_amount
 
             inspection = _save_observation(Inspection(
                 rental=rental, product_item=item, employee=employee,
@@ -139,6 +146,10 @@ def complete_return(
             item_status = returned_item_status(inspection)
             reason = "return_inspection_failed" if item_status == ProductItem.Status.UNAVAILABLE else None
             _set_item_status(item, item_status, ended_at, reason=reason)
+            if contract is not None:
+                complete_contract(contract_id=contract.pk, rental_id=rental.pk)
             return rental, inspection, True
+    except ContractError as error:
+        raise ReservationConflict(error.message) from error
     except (OperationalError, IntegrityError) as error:
         _database_conflict(error)

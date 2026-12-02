@@ -203,7 +203,7 @@ class CatalogPhysicalSchemaTests(TestCase):
                 {"product": None, "category_attribute": None},
             )
 
-    def test_domain_has_exactly_thirteen_tables_without_future_models(self):
+    def test_domain_matches_approved_academic_tables(self):
         domain = {
             "account", "employee", "product_category", "attribute_definition",
             "pickup_point", "pickup_point_working_hours", "product",
@@ -214,7 +214,7 @@ class CatalogPhysicalSchemaTests(TestCase):
             "payment_method",
             "rental", "inspection", "inspection_problem",
             "payment", "debt",
-            "organization", "exchange_rate", "rental_contract", "rental_extension",
+            "organization", "exchange_rate", "rental_contract", "rental_contract_transition", "rental_extension",
             "contract_payment", "rental_document", "telegram_binding", "telegram_link_token",
             "rental_notification", "telegram_action",
         }
