@@ -1,13 +1,31 @@
 # БЕРИ — Specification.md для Codex
 
-> **Версия документа:** 1.3.0
+> **Версия документа:** 1.3.1
 > **Актуализация:** 2026-12-02
 > **Репозиторий:** https://github.com/RTU-BERI/BERI
-> **Проверенная учебная база:** `35be058f6991b7d850876e9226eecc531a4ce14e`, feature/ac-foundation → academic/rental-contracts.
+> **Проверенная учебная база AC-P5:** `5bbd6edf888d6e2f16830de19766b6835fb31c18` (merge PR28), feature/ac-integrations → academic/rental-contracts.
+> **Историческая база AC-FOUNDATION:** `35be058f6991b7d850876e9226eecc531a4ce14e`.
 > **Историческая база S3-P6:** `origin/develop`, HEAD `e4093ed708d0b552ea1add65bb6ccc95821d3372` (merge PR #26, включает #18–25). Рабочая ветка `feature/s3-p6-rentals-ui`.
 >
 > **Исторический статус S3-P6:** PR #18–26 merged. S3-P6 реализует `/my-rentals`, активные/завершённые аренды, исторический тариф/итог, историю sandbox-оплаты и полное погашение долга. По отдельному разрешению пользователя добавлены только два защищённых клиентских GET; модели/миграции/финансовые сервисы не менялись. [Отчёт](s3-p6-report.md), [согласованный контракт](s3-p6-backend-contract-request.md). DONE до приёмки/merge не заявлен; правила §2, записи коллег и исторические даты сохранены.
 > **Хранение:** пользователь 31.10.2026 разрешил включать этот `Specification.md` в Git и удалённый репозиторий вместе с изменениями проекта. Файл должен входить в соответствующий PR. Это не разрешение Codex выполнять commit/push/merge: правила §2 сохраняются.
+
+## AC-P5 — интеграции (02.12.2026)
+
+В feature/ac-integrations реализованы три клиентских Session GET интеграций,
+DaData organizations/addresses с подписью адреса900s, локальный бюджет30попыток/
+UTC-минуту на аккаунт, сохранённые Organization и атомарная USD/EUR пара ЦБ.
+Внутренние get_organization_snapshot/verify_address_token не выполняют HTTP;
+P5 не импортирует бизнес-код P1–P4. Все исходные модели/миграции/guards сохранены,
+новые миграции не требуются. По отдельному согласию изменено только одно ожидание
+недоступности уже реализованного маршрута в contracts/tests.py.
+
+Фактические проверки и ограничения — [ac-p5-report.md](ac-p5-report.md).
+Live ЦБ проверен; live DaData требует локального ключа и не подменяется mocks.
+API/DTO/P1/P6 инструкции — [API](API.md#ac-p5-integrations), запуск —
+[academic-setup.md](academic-setup.md#ac-p5).
+AC-P1/P2/P3/P4/P6 этим пулом не реализуются. Исторические записи ниже сохраняются;
+статус «все новые URLconf пусты» относится к прежнему AC-FOUNDATION, не к P5.
 
 ## Учебный контекст AC-FOUNDATION (02.12.2026)
 
@@ -438,6 +456,7 @@ Frontend сохранён, Backend/миграции/global CSS/dependencies бе
 
 | Дата | Версия | Изменения | Основание |
 |---|---|---|---|
+| 2026-12-02 | **1.3.0 → 1.3.1 (PATCH)** | AC-P5: DaData/подписанные адреса/сервисы P1, ЦБ USD/EUR/Decimal/cache/fallback/команда, privacy/rate limits и тесты | feature/ac-integrations → academic/rental-contracts, base5bbd6ed (PR28); модели/миграции/прочие пулы неизменны; фактические тесты и live-оговорки — ac-p5-report.md; commit/push/PR/merge не выполнялись |
 | 2026-12-02 | **1.2.14 → 1.3.0 (MINOR)** | AC-FOUNDATION: отдельный учебный контекст, пять приложений, десять моделей, контракт API/сервисов, изоляция БД, тестовые DTO/factories. История основного БЕРИ сохранена | `feature/ac-foundation` → `academic/rental-contracts`, base35be058. Фактические проверки и ограничения — ac-foundation-report.md; бизнес-пулы не реализованы, commit/push/PR/merge не выполнялись |
 | 2026-12-01 | **1.2.12 → 1.2.13 (PATCH)** | S3-P4 BERI-303-C: Debt/open/paid, полное owner-only погашение, узкий S3-P3 pending/финализация патч, внутренний поздний результат; README/API/report обновлены; решения в§6.8 | `feature/s3-p4-debt-settlement`, PR pending, base04f3695b4836315a861d319270e1820b27bbc9f6 (merged #25). Модели/миграции/адаптер/выдача/возврат/Frontend неизменны. Фактические новые тесты и review — s3-p4-report.md; commit/push/PR/merge не выполнялись |
 | 2026-11-29 | **1.2.11 → 1.2.12 (PATCH)** | S3-P5: форма возврата, два согласованных защищённых GET, реальные и mocked проверки. POST/сервисы/модели/миграции и правила полномочий неизменны | `feature/s3-p5-employee-return`, база `71e5bfe` (merged #24); проверки и ограничения в s3-p5-report.md. Commit/push/PR ожидают согласования |

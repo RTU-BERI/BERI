@@ -105,7 +105,7 @@ class ContractFoundationTests(AcademicFixtures, TestCase):
         with self.assertRaises(ValidationError):self.contract.clean()
 
     def test_new_routes_unavailable(self):
-        for route in ("/api/contracts/","/api/contracts/quote/","/api/documents/123/download/", "/api/telegram/link-token/","/api/internal/telegram/link/consume/","/api/integrations/organizations/"):
+        for route in ("/api/contracts/","/api/contracts/quote/","/api/documents/123/download/", "/api/telegram/link-token/","/api/internal/telegram/link/consume/"):
             with self.subTest(route=route),self.assertRaises(Resolver404):resolve(route)
 
     def test_service_signatures_keyword_only_and_fail_closed(self):
