@@ -105,7 +105,8 @@ class ContractFoundationTests(AcademicFixtures, TestCase):
         with self.assertRaises(ValidationError):self.contract.clean()
 
     def test_other_pool_routes_stay_unavailable(self):
-        for route in ("/api/documents/123/download/", "/api/telegram/link-token/","/api/internal/telegram/link/consume/"):
+        # P4 now owns the implemented Telegram routes; malformed document UUID is still unavailable.
+        for route in ("/api/documents/123/download/",):
             with self.subTest(route=route),self.assertRaises(Resolver404):resolve(route)
 
     def test_approved_service_signatures_are_keyword_only(self):
