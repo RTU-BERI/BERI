@@ -209,7 +209,7 @@ class RentalSchemaTests(TestCase):
         )
         with connection.cursor() as cursor:
             cursor.execute("SELECT count(*) FROM django_migrations")
-            self.assertEqual(cursor.fetchone()[0], 37)
+            self.assertEqual(cursor.fetchone()[0], 38)
 
 
 class RentalModelTests(FixtureMixin, TestCase):

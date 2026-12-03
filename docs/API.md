@@ -1,3 +1,55 @@
+<a id="ac-p2-contract-payments"></a>
+# AC-P2 — предоплата и продления договоров
+
+03.12.2026, база `dd47ed9`. Все пять операций доступны только активному владельцу-customer,
+используют SessionAuthentication и CSRF для POST; ответы `Cache-Control: private, no-store`.
+Чужой или отсутствующий UUID договора — 404. Ошибки `{code, detail}` без внутренних исключений.
+Неизвестные поля тела, включая цену, новый срок, метод оплаты, пользователя и статус, отклоняются.
+
+| Метод и путь | Вход | Успех |
+|---|---|---|
+| `POST /api/contracts/{id}/pay/` | `{idempotency_key: UUID}` | Payment DTO, 200 terminal/replay либо 202 pending |
+| `GET /api/contracts/{id}/extension-quote/` | — | 200 ExtensionQuote DTO, без создания финансовых записей |
+| `POST /api/contracts/{id}/extensions/` | `{idempotency_key: UUID, expected_current_end_at: aware ISO8601}` | Payment DTO с extension, 200 либо 202 |
+| `GET /api/contracts/{id}/extensions/` | — | 200 массив Extension DTO, все статусы |
+| `GET /api/contracts/{id}/payments/` | — | 200 массив Payment DTO, все назначения/попытки |
+
+История без пагинации, порядок `-created_at,id`. Клиент хранит UUID для принятой операции:
+refresh/timeout/callback повторяет тот же ключ. Другой ключ при pending — 409 payment_pending;
+смена назначения/договора/исходного срока для использованного ключа — 409 idempotency_conflict.
+Новый ключ после failed создаётся при новом явном подтверждении и допустимом состоянии договора.
+Устаревший срок нового продления — 409 stale_quote; исторический replay проверяется раньше
+текущей допустимости продления. Сумма и даты платежа сохраняются, contract_status/current_end_at
+отражают текущий снимок договора. Оплата производится только в RUB.
+
+DTO используют lowercase canonical UUID, Decimal-строки с двумя знаками, UTC ISO8601 с Z,
+nullable поля передаются явно. Публичные ответы не содержат idempotency_key,
+payment_method_id, external_id, failure_code, failure_message или карточных данных.
+
+```text
+ExtensionQuote: contract_id, expected_current_end_at, new_end_at, duration_days, amount, currency
+Extension: id, contract_id, old_end_at, new_end_at, duration_days, amount, currency,
+           status, created_at, resolved_at, applied_at
+Payment: id, contract_id, extension_id, purpose, amount, currency, status, created_at,
+         resolved_at, extension, contract_status, current_end_at
+```
+
+Для initial `extension_id`/`extension` равны null. Для pending `resolved_at=null`;
+для pending/failed продления `applied_at=null`. Failed возвращается 200 с status=failed.
+Ошибки: 400 invalid_input; 403 permission_denied (роль/сессия/CSRF); 404 not_found;
+409 conflict/stale_quote/payment_pending/invalid_state/idempotency_conflict/no_availability;
+503 upstream_unavailable. Неизвестный ответ адаптера остаётся pending/202, повторного charge нет.
+Сбой БД при финализации может дать 503: клиент проверяет историю и повторяет прежний ключ.
+
+Для P4 доступны `pay_contract`, `quote_extension`, `extend_contract`, `list_contract_payments`,
+`list_contract_extensions` в `apps.contract_payments.services`, без HTTP request.
+Идентификаторы — объекты UUID, `expected_current_end_at` — aware datetime;
+платежные сервисы возвращают ContractPayment, списки — QuerySet, quote — dict с Decimal/datetime.
+Вызов pay/extend внутри outer atomic или при отключённом autocommit запрещён.
+`record_contract_payment_result(*, payment_id, result)` — только доверенный серверный сервис,
+публичного HTTP endpoint финализации нет. [JSON-примеры и demo-команда](ac-p2.md),
+[проверки/готовность к review](ac-p2-report.md).
+
 <a id="ac-p1-contracts"></a>
 # AC-P1 — договоры
 

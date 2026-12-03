@@ -1,5 +1,8 @@
 """P2 financial history, separate from the legacy completed-Rental payment."""
+from datetime import timedelta
+from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models.lookups import Exact
 from apps.academic_support import AcademicRecord, MAX_AMOUNT
 
 
@@ -21,10 +24,21 @@ class RentalExtension(AcademicRecord):
     resolved_at = models.DateTimeField(null=True, blank=True)
     applied_at = models.DateTimeField(null=True, blank=True)
 
+    def clean(self):
+        super().clean()
+        if (self.old_end_at is not None and self.proposed_end_at is not None
+                and self.duration_days is not None
+                and self.proposed_end_at - self.old_end_at != timedelta(days=self.duration_days)):
+            raise ValidationError("Продление должно соответствовать сохранённому числу суток.")
+
     class Meta(AcademicRecord.Meta):
         db_table = "rental_extension"
         indexes = [models.Index(fields=["status", "created_at"], name="ac_extension_status_idx")]
         constraints = [
+            models.CheckConstraint(condition=Exact(
+                models.ExpressionWrapper(models.F("proposed_end_at") - models.F("old_end_at"), output_field=models.DurationField()),
+                models.ExpressionWrapper(models.F("duration_days") * models.Value(timedelta(days=1)), output_field=models.DurationField()),
+            ), name="ac_extension_exact_duration"),
             models.UniqueConstraint(fields=["contract"], condition=models.Q(status="pending"), name="ac_extension_one_pending"),
             models.UniqueConstraint(fields=["contract", "old_end_at"], condition=models.Q(status="succeeded"), name="ac_extension_one_success_end"),
             models.CheckConstraint(condition=models.Q(duration_days__gte=1, duration_days__lte=365, proposed_end_at__gt=models.F("old_end_at")), name="ac_extension_period_valid"),
