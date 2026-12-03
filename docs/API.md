@@ -1,3 +1,45 @@
+<a id="ac-p6-frontend"></a>
+# AC-P6 — браузерный потребитель (03.12.2026)
+
+На базе `1a806d5` используются существующие P1–P5 HTTP-контракты ниже;
+новых endpoints/полей/Backend writers P6 не добавляет. Маршруты React:
+`/products/:id?pickup_point=:number`, `/my-contracts`, `/my-contracts/:uuid`,
+`/login` (аккаунт/Telegram), прежние `/my-reservations`, `/my-rentals` и employee routes.
+Каталог публичный; quote/create/contracts/integrations/Telegram — customer Session.
+
+Общий клиент сохраняет Session/CSRF и разбирает обе формы ошибок:
+`{error:{code,message,fields}}` и `{code,detail}`. Денежные значения остаются
+Decimal-строками; браузер не вычисляет стоимость. ID товаров/ПВ/дней — числа,
+договоров/платежей/документов/ключей — UUID. UTC отображается в Europe/Moscow.
+
+Создание: quote → DaData selection → подтверждение → POST с creation_key и
+expected_initial_amount. Exact payload хранится только в памяти вкладки;
+sessionStorage содержит только ключ/состояние. После reload неизвестного создания
+сначала GET списка, затем явная ручная сверка, без автоматического нового POST.
+Оплата: отдельный UUID без `debt:`, DTO status решает результат даже при HTTP200.
+Ключ сохраняется после timeout/reload; известный payment_id сверяется с GET истории,
+неизвестный результат проверяется явным replay того же ключа. Новый ключ — только
+после terminal failed и свежей допустимости договора. Выход/смена аккаунта очищает
+операции и закрывает старые приватные экраны.
+
+PDF скачивается через отдельный same-origin fetch, credentials, no-store,
+redirect:error, проверку HTTP/MIME, blob с отзывом object URL и локальным безопасным
+именем. Принимается только точный `/api/documents/{DTO.id}/download/`.
+pending_types означает подготовку документа, а не неуспех оплаты.
+Telegram link допускает только HTTPS t.me, корректный bot path и единственный
+opaque start token; токен не сохраняется в durable storage.
+
+Фактические employee поля имеют префикс `contract_`: `contract_id`,
+`contract_status`, `contract_current_end_at`, `contract_can_issue`,
+`contract_requires_attention`. Связанный договор требует полного корректного DTO;
+выдача разрешается только при contract_can_issue=true и прежних проверках.
+Все null/отсутствующие additions трактуются как legacy. Возврат сохраняет серверный
+409 pending extension и обязательный refresh. Клиентский legacy Rental DTO пока
+не содержит связи contract_id; эта зависимость передана в [отчёте](ac-p6-report.md),
+предположение по статусу/цене/срокам не используется.
+
+---
+
 <a id="ac-p2-contract-payments"></a>
 # AC-P2 — предоплата и продления договоров
 

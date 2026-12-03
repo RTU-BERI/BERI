@@ -6,6 +6,7 @@ import type {Reservation} from './api';
 import {ReservationIssue} from './ReservationIssue';
 import {RentalReturnPage} from './RentalReturnPage';
 import './employee.css';
+import {ContractNotice} from './ContractNotice';
 
 function ReservationList() {
   const [rows, setRows] = useState<Reservation[]>([]);
@@ -38,7 +39,7 @@ function ReservationList() {
         <tbody>{rows.map(row => <tr key={row.id}>
           <td className="reservation-number">{row.id}</td>
           <td>Товар №{row.product_id}<br/>ПВ №{row.pickup_point_id}</td>
-          <td>{statusName(row.status)}</td><td>{displayTime(row.expires_at)}</td>
+          <td>{statusName(row.status)}<ContractNotice value={row} issuance/></td><td>{displayTime(row.expires_at)}</td>
           <td><Link to={`/employee/reservations/${row.id}`}>{row.status === 'active' ? 'Открыть бронь' : 'История'}</Link></td>
         </tr>)}</tbody>
       </table>}

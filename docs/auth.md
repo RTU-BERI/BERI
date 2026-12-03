@@ -1,5 +1,19 @@
 # S1-P4 session authentication — local demonstration
 
+## Academic AC-P6 consumer update (03.12.2026)
+
+AC-P6 keeps the same SessionAuthentication, CSRF, HttpOnly cookie and AuthProvider.
+Customer contracts use `/my-contracts` and `/my-contracts/:uuid`; the login returnTo
+allowlist includes those exact local routes and the existing numeric product/PV URL.
+External, protocol-relative and arbitrary paths are refused. Telegram binding is
+shown only in the authenticated customer account panel, keyed by account ID.
+Logout/account change clears academic operation keys and in-memory creation data;
+late responses cannot repopulate another account's contract screen.
+No JWT, browser service credentials, passport/card fields or new auth endpoints.
+See [academic setup](academic-setup.md#ac-p6-windows) and [AC-P6 report](ac-p6-report.md).
+
+The sections below preserve the historical S1 auth implementation context.
+
 Implements BERI-106-A/B on the existing Account/AccountBackend after PR #7.
 This is a local Desktop demo, not production-ready SMS authentication. Canonical
 models, managers, validators, permission scopes and all 11 project migrations

@@ -1,6 +1,8 @@
 import {api, ApiError} from '../../shared/api/client';
+import {readEmployeeContract} from './ContractNotice';
+import type {EmployeeContract} from './ContractNotice';
 
-export type Reservation = {
+export type Reservation = EmployeeContract & {
   id: string;
   product_id: number;
   pickup_point_id: number;
@@ -19,7 +21,7 @@ export type Inspection = {
   problems: {problem_type: string; description: string}[];
 };
 
-export type InspectionHistory = {
+export type InspectionHistory = EmployeeContract & {
   reservation_id: string;
   reservation_status: string;
   assigned_product_item_id: number | null;
@@ -66,6 +68,7 @@ export async function getEmployeeReservations(): Promise<Reservation[]> {
       || !(row.assigned_product_item_id === null || id(row.assigned_product_item_id))) invalidResponse();
     // Телефон клиента из исходного ответа не сохраняется в состоянии экрана.
     return {
+      ...readEmployeeContract(row),
       id: row.id, product_id: row.product_id, pickup_point_id: row.pickup_point_id,
       status: row.status, expires_at: row.expires_at,
       assigned_product_item_id: row.assigned_product_item_id,
@@ -88,7 +91,7 @@ export async function getInspections(reservationId: string): Promise<InspectionH
       || !row.problems.every(problem => record(problem) && typeof problem.problem_type === 'string'
         && typeof problem.description === 'string')) invalidResponse();
   }
-  return data as InspectionHistory;
+  return {...data, ...readEmployeeContract(data)} as InspectionHistory;
 }
 
 export function recordHealthyInspection(reservationId: string, assignmentId: number, comment: string) {

@@ -7,6 +7,7 @@ import {getActiveRentals, getRentalForReturn, returnError, submitReturn} from '.
 import type {RentalForReturn, RentalSummary, ReturnInput, ReturnResult} from './returnApi';
 import {ReturnInspectionForm} from './ReturnInspectionForm';
 import './return.css';
+import {ContractNotice} from './ContractNotice';
 
 function RentalList() {
   const [rentals, setRentals] = useState<RentalSummary[]>([]);
@@ -39,7 +40,7 @@ function RentalList() {
         <thead><tr><th>Аренда</th><th>Товар</th><th>Начало</th><th>Действие</th></tr></thead>
         <tbody>{visible.map(rental => <tr key={rental.id}>
           <td className="reservation-number">{rental.id}</td><td>{rental.product_name}<br/>Экземпляр №{rental.product_item_id}</td>
-          <td>{displayTime(rental.started_at)}</td><td><Link to={`/employee/rentals/${rental.id}`}>Оформить возврат</Link></td>
+          <td>{displayTime(rental.started_at)}<ContractNotice value={rental}/></td><td><Link to={`/employee/rentals/${rental.id}`}>Оформить возврат</Link></td>
         </tr>)}</tbody></table>}
   </>;
 }
@@ -122,6 +123,7 @@ function RentalReturn({rentalId}: {rentalId: string}) {
         <dl className="employee-summary"><div><dt>Товар</dt><dd>{rental.product_name}</dd></div>
           <div><dt>Экземпляр</dt><dd>№{rental.product_item_id}</dd></div>
           <div><dt>Пункт выдачи</dt><dd>№{rental.pickup_point_id}</dd></div></dl>
+        <ContractNotice value={rental}/>
         <ReturnInspectionForm rental={rental} disabled={busy || needsRefresh} onConfirm={input => void confirm(input)}/>
       </>}
     {busy && <p role="status">Сохраняем возврат…</p>}

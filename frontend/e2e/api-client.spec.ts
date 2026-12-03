@@ -3,10 +3,11 @@ import {mockReservations} from './reservations-fixtures';
 
 test.beforeEach(async ({page}) => {await mockReservations(page, [], {anonymous: true}); await page.goto('/login');});
 
-for (const variant of ['auth', 'detail', 'fields', 'html401', '204', '403', 'network']) test(`mocked: shared client regression ${variant}`, async ({page}) => {
+for (const variant of ['auth', 'academic', 'detail', 'fields', 'html401', '204', '403', 'network']) test(`mocked: shared client regression ${variant}`, async ({page}) => {
   await page.route('**/api/client-regression/', route => variant === 'network' ? route.abort() : route.fulfill(
     variant === 'auth' ? {status: 400, json: {error: {code: 'validation_error', message: 'Проверьте данные', fields: {phone: ['invalid_phone']}}}}
       : variant === 'detail' ? {status: 409, json: {detail: 'UUID запроса уже использован.'}}
+      : variant === 'academic' ? {status: 409, json: {code: 'stale_quote', detail: 'Цена изменилась.'}}
       : variant === 'fields' ? {status: 400, json: {request_id: ['Must be a valid UUID.']}}
       : variant === 'html401' ? {status: 401, contentType: 'text/html', body: '<h1>Unauthorized</h1>'}
       : variant === '204' ? {status: 204}
@@ -20,6 +21,7 @@ for (const variant of ['auth', 'detail', 'fields', 'html401', '204', '403', 'net
   });
   if (variant === 'auth') {expect(result.code).toBe('validation_error'); expect(result.fields).toEqual({phone: ['invalid_phone']});}
   if (variant === 'detail') expect(result.message).toBe('UUID запроса уже использован.');
+  if (variant === 'academic') {expect(result.code).toBe('stale_quote'); expect(result.message).toBe('Цена изменилась.');}
   if (variant === 'fields') expect(result.fields).toEqual({request_id: ['Must be a valid UUID.']});
   if (variant === 'html401') {expect(result.status).toBe(401); expect(result.expired).toBe(1);}
   if (variant === '204') expect(result.ok).toBeTruthy();

@@ -66,7 +66,7 @@ python manage.py test apps.accounts apps.catalog apps.pickup_points apps.invento
 для учебной схемы, функциональные проверки исходной БД не удалены.
 Синтетические фабрики предназначены только для test DB; runtime/dev-seed не добавлен.
 
-## Frontend и будущие процессы
+## Frontend и процессы
 
 Переиспользуется существующий React-проект:
 
@@ -80,16 +80,19 @@ npm run dev -- --host 127.0.0.1
 Открыть `http://localhost:5173/catalog`; Vite проксирует API к127.0.0.1:8000.
 Для прежнего локального auth demo — [auth.md](auth.md), только в изолированной
 учебной среде. Каркас не добавляет регистрацию в production и не включает demo сам.
-Существующий UI пока остаётся почасовым: договорные страницы — P6 после P1–P5.
+На базе P6 существующий UI содержит договорные страницы и историю; прежние
+бронирования/аренды доступны отдельно. Основной сценарий описан в ac-p6-guide.md.
 `npm run test:e2e` требует запущенного сайта; live тестам нужны отдельные
 синтетические manifests/env по их файлам. Не считать skipped live тесты пройденными.
 
-ReportLab — зависимость P3, PDF сейчас не генерируются. Кириллический лицензированный
-шрифт выбирает/документирует P3. Bot — отдельный Python3.13 virtualenv и requirements
+ReportLab — существующая зависимость P3. `generate_contract_documents` создаёт
+PDF после успешной оплаты; Windows использует доступный системный Arial.
+Bot — отдельный Python3.13 virtualenv и requirements
 из [bot/README.md](../bot/README.md). TELEGRAM_BOT_TOKEN только в bot/.env;
-Backend имеет отдельный AC_BOT_SERVICE_TOKEN. Пока нет запускаемых handlers,
-refresh_exchange_rates/generate_contract_documents/Telegram scheduler: их добавляют
-P5/P3/P4 соответственно. Не запускать несуществующие команды и не обещать live сервисы.
+Backend имеет отдельный AC_BOT_SERVICE_TOKEN. В базе P6 уже объединены P3/P4:
+команды `refresh_exchange_rates`, `generate_contract_documents`, `python -m bot`
+и `python -m bot --scheduler` существуют. Запуск и ключи — bot/README.md;
+наличие кода не означает настроенный live внешний сервис.
 
 ## Остановка без удаления данных
 
@@ -183,3 +186,102 @@ python manage.py test apps.integrations --verbosity 2
 Django runner создаёт/удаляет test_beri_academic только в учебной PostgreSQL.
 Mocked provider tests и PostgreSQL races не доказывают live DaData; live ЦБ
 проверяется отдельно management command. Новых миграций в P5 нет.
+
+<a id="ac-p6-windows"></a>
+## AC-P6: подготовленная Windows-среда (03.12.2026)
+
+Открыть в VS Code отдельную папку:
+`C:\Users\Victoria\Documents\Codex\2026-11-03\beri-108-b-feature-s1-p6\work\BERI-ac-p6`.
+В ней feature/ac-frontend, база1a806d5. Прежняя work/BERI — другая задача;
+её ветку, окружение и БД не переключать. Системная установка не требуется.
+
+В терминалах PowerShell использовать именно корень новой копии:
+
+```powershell
+$repo = 'C:\Users\Victoria\Documents\Codex\2026-11-03\beri-108-b-feature-s1-p6\work\BERI-ac-p6'
+Set-Location -LiteralPath $repo
+git status --short --branch
+git branch --show-current
+```
+
+PostgreSQL уже подготовлен: база beri_academic, порт55433, собственный кластер
+`.local-ac-p6\pgdata-academic`, отдельный .env. Если остановлен, запустить только его:
+
+```powershell
+$pg = 'C:\Users\Victoria\Documents\Codex\2026-11-03\beri-108-b-feature-s1-p6\work\BERI\.local-s1-p6\postgres-runtime\pgsql\bin\pg_ctl.exe'
+& $pg -D "$repo\.local-ac-p6\pgdata-academic" status
+# Только если этот кластер не запущен:
+& $pg -D "$repo\.local-ac-p6\pgdata-academic" -l "$repo\.local-ac-p6\postgres.log" -o '-h 127.0.0.1 -p 55433' start
+```
+
+Первый терминал — Backend. Прямой вызов Python не требует Activate.ps1 или изменения
+ExecutionPolicy. Миграции уже применены; удалять БД или повторять seed не нужно.
+
+```powershell
+& .\.local-ac-p6\venv\Scripts\python.exe .\backend\manage.py check
+& .\.local-ac-p6\venv\Scripts\python.exe .\backend\manage.py showmigrations
+& .\.local-ac-p6\venv\Scripts\python.exe .\backend\manage.py run_local_demo 127.0.0.1:8000 --noreload
+```
+
+`run_local_demo` — существующий runserver с loopback-проверкой для тестов регистрации.
+Для обычного просмотра подготовленных аккаунтов подходит `runserver 127.0.0.1:8000`.
+Если порт занят чужим процессом, не останавливать его; сначала выяснить принадлежность.
+
+Второй терминал — Frontend. На этом компьютере node доступен, npm CLI расположен
+в уже установленном пользовательском tooling; новых версий пакетов не устанавливать:
+
+```powershell
+Set-Location -LiteralPath "$repo\frontend"
+$npm = 'C:\Users\Victoria\Documents\Codex\2026-11-03\unexpected-status-403-forbidden-html-head\work\tooling\node_modules\.pnpm\npm@11.8.0\node_modules\npm\bin\npm-cli.js'
+node $npm run build
+node $npm run dev -- --host 127.0.0.1
+```
+
+Если обычный npm уже настроен в пользовательском PATH, эквивалентны npm run build
+и npm run dev. node_modules установлены npm ci по неизменённому lockfile.
+Открыть `http://localhost:5173/catalog` (именно localhost для cookies тестов).
+Учебные учётные данные лежат только локально в `.local-ac-p6\live-private.json`;
+смотреть файл в редакторе, не пересылать его, не добавлять в Git и не публиковать
+пароль. customer_phone — клиент, other_phone — другой владелец, employee_phone —
+сотрудник. Все данные вымышлены. Реальные договоры/PDF уже сохранены в БД.
+
+Третий терминал — проверка. Закрыть другие запуски Playwright, чтобы они не
+пересекались по артефактам; настройки проекта не переписывать:
+
+```powershell
+Set-Location -LiteralPath $repo
+node .\frontend\node_modules\@playwright\test\cli.js test -c .\.local-ac-p6\playwright.config.ts
+```
+
+Локальный config использует существующий portable Chromium headless shell.
+Стандартный npm run test:e2e использует Chrome из общего config и требует его
+доступности. Полный suite содержит настоящий auth demo и регистрацию; каждый
+повтор требует нового BERI_E2E_PHONE. Существующий лимит регистрации3/час учитывает
+ошибки; для чистого теста можно перезапустить только свой run_local_demo (LocMemCache),
+не изменяя Backend/лимиты и не удаляя БД. Skipped opt-in live tests не считать PASS.
+
+Повтор отдельной интеграции создаёт новый учебный договор и реальные PDF в этой БД:
+
+```powershell
+& .\.local-ac-p6\venv\Scripts\python.exe .\.local-ac-p6\run_live.py
+```
+
+Он обновляет синтетический подписанный адрес в памяти и передаёт credentials
+дочернему процессу без вывода секретов. Это настоящие HTTP и test adapter, но
+не live DaData/Telegram. Не запускать одновременно с общим browser suite.
+Полный Backend suite использует отдельную test_beri_academic:
+
+```powershell
+& .\.local-ac-p6\venv\Scripts\python.exe .\backend\manage.py test apps.accounts apps.catalog apps.pickup_points apps.inventory apps.reservations apps.rentals apps.payments apps.integrations apps.contracts apps.contract_payments apps.documents apps.telegram_integration --noinput
+```
+
+Для настоящих адресов/ЮЛ нужен собственный DADATA_API_KEY в локальном backend/.env,
+для Telegram — настройки из bot/README.md. В Frontend/VITE_* секреты не помещать.
+Для валют выполнить refresh_exchange_rates;503 без сети/полного cache допустим и
+не заменяется константой. generate_contract_documents запускается после оплаты;
+для demo можно вручную, для непрерывного показа — существующим worker порядком P3.
+
+Остановка: Ctrl+C только в своих Backend/Frontend терминалах, затем при необходимости
+`& $pg -D "$repo\.local-ac-p6\pgdata-academic" stop -m fast`.
+Не удалять кластер, .env, PDF и другие тестовые среды. Рабочие данные и артефакты
+не входят в предлагаемый commit.
