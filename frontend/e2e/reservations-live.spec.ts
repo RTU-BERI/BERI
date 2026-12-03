@@ -31,16 +31,14 @@ test('live reservations: session, CSRF, create, same-UUID retry, own history and
   await page.getByRole('button', {name: 'Войти', exact: true}).click();
   await expect(page.getByRole('heading', {name: 'Вы вошли'})).toBeVisible();
   expect((await context.cookies()).find(cookie => cookie.name === 'sessionid')?.httpOnly).toBeTruthy();
-  await page.goto(`/products/${target!.product.id}?pickup_point=${target!.pointId}`);
-  await page.getByRole('button', {name: 'Забронировать', exact: true}).click();
-  const createdResponse = page.waitForResponse(response => response.url().endsWith('/api/reservations/') && response.request().method() === 'POST');
-  await page.getByRole('button', {name: 'Подтвердить бронирование'}).click();
-  const response = await createdResponse;
+  // AC-P6 removed the ordinary booking UI entry. Keep the legacy HTTP contract
+  // and its existing history UI covered independently of contract checkout.
+  const csrf = (await context.cookies()).find(cookie => cookie.name === 'csrftoken')!.value;
+  const input: CreateReservationInput = {product_id: target!.product.id, pickup_point_id: target!.pointId,
+    request_id: await page.evaluate(() => crypto.randomUUID())};
+  const response = await context.request.post('/api/reservations/', {data: input, headers: {'X-CSRFToken': csrf}});
   expect(response.status()).toBe(201);
   const original: Reservation = await response.json();
-  const input: CreateReservationInput = response.request().postDataJSON();
-  await expect(page.getByRole('heading', {name: 'Товар забронирован'})).toBeVisible();
-  const csrf = (await context.cookies()).find(cookie => cookie.name === 'csrftoken')!.value;
   const repeated = await context.request.post('/api/reservations/', {data: input, headers: {'X-CSRFToken': csrf}});
   expect(repeated.status()).toBe(201);
   const retried: Reservation = await repeated.json();

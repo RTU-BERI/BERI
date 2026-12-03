@@ -46,7 +46,9 @@ export async function api<T>(path: string, method = 'GET', body?: unknown,
     const error = record(data) && record(data.error) ? data.error : undefined;
     const detail = record(data) && typeof data.detail === 'string' ? data.detail : undefined;
     const fields = fieldErrors(error?.fields ?? data);
-    throw new ApiError(typeof error?.code === 'string' ? error.code : 'server_error',
+    const code = typeof error?.code === 'string' ? error.code
+      : record(data) && typeof data.code === 'string' ? data.code : 'server_error';
+    throw new ApiError(code,
       typeof error?.message === 'string' ? error.message : detail
         ?? (Object.keys(fields).length ? 'Проверьте введённые данные.' : 'Запрос не выполнен. Попробуйте позже.'), fields, response.status);
   }

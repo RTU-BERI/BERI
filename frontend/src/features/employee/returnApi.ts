@@ -1,4 +1,6 @@
 import {api, ApiError} from '../../shared/api/client';
+import {readEmployeeContract} from './ContractNotice';
+import type {EmployeeContract} from './ContractNotice';
 
 export type ReturnProblemType = 'damage' | 'malfunction' | 'missing_component' | 'other';
 export type ReturnProblem = {
@@ -13,7 +15,7 @@ export type ReturnInput = {
   comment: string | null;
   problems: ReturnProblem[];
 };
-export type RentalSummary = {
+export type RentalSummary = EmployeeContract & {
   id: string;
   product_item_id: number;
   product_name: string;
@@ -62,7 +64,7 @@ function readSummary(value: unknown): RentalSummary {
     || typeof value.product_name !== 'string' || !isId(value.pickup_point_id)
     || !['active', 'completed'].includes(String(value.status)) || !isDate(value.started_at)) invalidResponse();
   return {
-    id: value.id, product_item_id: value.product_item_id, product_name: value.product_name,
+    ...readEmployeeContract(value), id: value.id, product_item_id: value.product_item_id, product_name: value.product_name,
     pickup_point_id: value.pickup_point_id, status: value.status as RentalSummary['status'], started_at: value.started_at,
   };
 }

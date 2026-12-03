@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useState} from 'react';
+import {useEffect, useState} from 'react';
 import {Link, useParams, useSearchParams} from 'react-router-dom';
 import {ApiError} from '../../shared/api/client';
 import {getProduct} from './api';
@@ -8,7 +8,7 @@ import {ProductAttributes} from './ProductAttributes';
 import {ProductComponents} from './ProductComponents';
 import {ProductImage} from './ProductImage';
 import type {PickupPoint, ProductDetail} from './types';
-import {CreateReservation} from '../reservations/CreateReservation';
+import {ContractCheckout} from '../contracts/ContractCheckout';
 import './product.css';
 
 type ProductState = {status: 'loading'} | {status: 'ready'; data: ProductDetail} | {status: 'error'; notFound: boolean};
@@ -25,8 +25,6 @@ function ProductContent({id}: {id: number}) {
   const [params, setParams] = useSearchParams();
   const [point, setPoint] = useState<PickupPoint>();
   const [locked, setLocked] = useState(false);
-  const [availabilityRevision, setAvailabilityRevision] = useState(0);
-  const onCreated = useCallback(() => setAvailabilityRevision(value => value + 1), []);
 
   useEffect(() => {
     let active = true;
@@ -62,8 +60,8 @@ function ProductContent({id}: {id: number}) {
         <PickupAvailability key={product.id} productId={product.id} selectedId={params.get('pickup_point') ?? ''}
           onSelectedIdChange={value => setParams(previous => {const next = new URLSearchParams(previous);
             if (value) next.set('pickup_point', value); else next.delete('pickup_point'); return next;
-          }, {replace: true})} onPointChange={setPoint} refreshKey={availabilityRevision} locked={locked}/>
-        <CreateReservation product={product} point={point} onCreated={onCreated} onLock={setLocked}/>
+          }, {replace: true})} onPointChange={setPoint} refreshKey={0} locked={locked}/>
+        <ContractCheckout product={product} point={String(point?.id) === params.get('pickup_point') ? point : undefined} onLock={setLocked}/>
       </div>
     </div>
     <div className="product-page__sections">

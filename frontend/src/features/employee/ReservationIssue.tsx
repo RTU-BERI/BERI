@@ -4,6 +4,7 @@ import {Link} from 'react-router-dom';
 import {ApiError} from '../../shared/api/client';
 import {displayTime, employeeError, getInspections, issueItem, recordHealthyInspection, replaceItem, statusName} from './api';
 import type {InspectionHistory, ProblemType, Rental} from './api';
+import {ContractNotice} from './ContractNotice';
 
 export function ReservationIssue({reservationId}: {reservationId: string}) {
   const [history, setHistory] = useState<InspectionHistory | null>(null);
@@ -60,6 +61,7 @@ export function ReservationIssue({reservationId}: {reservationId: string}) {
 
   async function perform(operation: 'inspect' | 'replace' | 'issue') {
     if (!canAct || inFlight.current || assignmentId == null) return;
+    if (operation === 'issue' && history?.contract_id && history.contract_can_issue !== true) return;
     inFlight.current = true;
     const request = generation.current;
     setBusy(true);
@@ -120,6 +122,7 @@ export function ReservationIssue({reservationId}: {reservationId: string}) {
       <dl className="employee-summary"><div><dt>Статус брони</dt><dd>{statusName(history.reservation_status)}</dd></div>
         <div><dt>Текущий экземпляр</dt><dd>{history.assigned_product_item_id == null ? 'Назначение закрыто' : `№${history.assigned_product_item_id}`}</dd></div>
         <div><dt>Срок брони</dt><dd>{displayTime(history.expires_at)}</dd></div></dl>
+      <ContractNotice value={history} issuance/>
       {history.reservation_status === 'cancelled' && <p role="status">Бронь отменена. Дальнейшие операции закрыты.</p>}
       {history.reservation_status === 'fulfilled' && !rental && <p role="status">Выдача уже оформлена.</p>}
       {history.reservation_status === 'expired' && <p role="status">Срок бронирования истёк.</p>}
@@ -147,7 +150,7 @@ export function ReservationIssue({reservationId}: {reservationId: string}) {
               <button disabled={!completenessChecked || !description.trim() || !reason.trim()} type="submit">Зафиксировать проблему и заменить</button>
             </form>}
           </fieldset>}
-        {healthy && <fieldset disabled={!canAct} className="employee-handover">
+        {healthy && <fieldset disabled={!canAct || !!history.contract_id && history.contract_can_issue !== true} className="employee-handover">
           <label className="employee-check"><input type="checkbox" checked={handoverConfirmed} onChange={event => setHandoverConfirmed(event.target.checked)}/>Подтверждаю фактическую передачу товара клиенту</label>
           <button disabled={!handoverConfirmed} onClick={() => void perform('issue')}>Подтвердить выдачу</button>
         </fieldset>}
