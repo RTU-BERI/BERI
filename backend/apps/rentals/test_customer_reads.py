@@ -31,7 +31,7 @@ class CustomerRentalReadTests(DebtFixtures, TestCase):
         before = self.snapshot()
         response = self.client.get(self.detail_url)
         self.assertEqual(response.status_code, 200, response.data)
-        self.assertEqual(set(response.data), {'id', 'reservation_id', 'product_id', 'pickup_point_id',
+        self.assertEqual(set(response.data), {'id', 'contract_id', 'reservation_id', 'product_id', 'pickup_point_id',
             'status', 'started_at', 'ended_at', 'hourly_rate_applied', 'final_amount', 'payments', 'debt'})
         self.assertEqual(response.data['final_amount'], '12.00')
         self.assertEqual(response.data['hourly_rate_applied'], str(self.rental.hourly_rate_applied))

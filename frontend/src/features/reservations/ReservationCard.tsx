@@ -27,7 +27,7 @@ export function ReservationCard({reservation, product, point, clock, refresh, on
   useEffect(() => {if (confirming) safeAction.current?.focus();}, [confirming]);
   useEffect(() => {mounted.current = true; return () => {mounted.current = false;};}, []);
   useEffect(() => {setElapsed(Date.parse(reservation.expires_at) <= clockNow(clock));}, [clock, reservation.expires_at]);
-  const canCancel = reservation.status === 'active' && !elapsed && !accepted;
+  const canCancel = !reservation.contract_id && reservation.status === 'active' && !elapsed && !accepted;
   async function cancel() {
     if (pending.current || !canCancel) return;
     pending.current = true; setBusy(true); setError(null);
@@ -52,8 +52,9 @@ export function ReservationCard({reservation, product, point, clock, refresh, on
       <p>{point?.name ?? `Пункт выдачи № ${reservation.pickup_point_id}`}</p>
       <p className="reservation-muted">{point?.address ?? 'Адрес пункта выдачи сейчас недоступен.'}</p>
       <dl><div><dt>Создано</dt><dd><time dateTime={reservation.created_at}>{formatReservationDate(reservation.created_at)}</time></dd></div>
-        <div><dt>Срок действия</dt><dd><time dateTime={reservation.expires_at}>{formatReservationDate(reservation.expires_at)}</time></dd></div></dl>
-      <ReservationCountdown reservation={reservation} clock={clock} onElapsed={() => {setElapsed(true); setConfirming(false); onElapsed();}}/>
+        {!reservation.contract_id && <div><dt>Срок действия</dt><dd><time dateTime={reservation.expires_at}>{formatReservationDate(reservation.expires_at)}</time></dd></div>}</dl>
+      {reservation.contract_id ? <p>Бронирование связано с <Link to={`/my-contracts/${reservation.contract_id}`}>договором аренды</Link>. Срок, оплата и отмена — в карточке договора.</p>
+        : <ReservationCountdown reservation={reservation} clock={clock} onElapsed={() => {setElapsed(true); setConfirming(false); onElapsed();}}/>}
       {accepted && <p className="feedback" role="status">Отмена бронирования принята сервером.</p>}
       {error && <p className="feedback error" role="alert">{error}</p>}
       {canCancel && (confirming ? <div className="reservation-cancel"><p>Отменить бронирование?</p><div className="reservation-actions">

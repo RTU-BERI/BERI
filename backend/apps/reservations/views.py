@@ -51,6 +51,7 @@ class ReservationListCreateAPIView(APIView):
             .select_related(
                 "initial_product_item",
                 "customer_account",
+                "contract",
             )
             .order_by("-created_at")
         )
@@ -77,6 +78,7 @@ class ReservationListCreateAPIView(APIView):
         reservation = Reservation.objects.select_related(
             "initial_product_item",
             "customer_account",
+            "contract",
         ).get(pk=reservation.pk)
 
         return Response(

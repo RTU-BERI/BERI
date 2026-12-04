@@ -1,5 +1,18 @@
 # AC-P6 — Frontend договорной аренды
 
+## Итоговый статус AC-FINAL — 04.12.2026
+
+PR [28](https://github.com/RTU-BERI/BERI/pull/28)–[34](https://github.com/RTU-BERI/BERI/pull/34)
+объединены в `academic/rental-contracts`. Проверенная база итоговой интеграции:
+`db352183e654a8428b7c8ef30c5e9f3ca4048696`; исправления — `feature/ac-final-integration`.
+Исторические утверждения ниже о подготовке/отсутствии merge описывают время соответствующего пула,
+а не текущее состояние. Основные `main`/`develop` не изменялись.
+
+Актуальные доказательства и ограничения: [аудит](ac-final-audit.md),
+[проверки](ac-final-test-report.md), [единый запуск и демонстрация](ac-demo-guide.md).
+Новый live Telegram по решению владельца не выполнялся: исторический live P4 не заменяет
+проверку текущей объединённой системы. Полная итоговая приёмка пока не заявлена.
+
 03.12.2026. Подготовлено локально в `feature/ac-frontend`. Цель PR —
 `academic/rental-contracts`, не develop/main. Staging, commit, push, PR и merge
 не выполнялись. До независимых Code/Security Review и общей приёмки не DONE.

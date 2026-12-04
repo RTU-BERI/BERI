@@ -37,9 +37,10 @@ export function RentalCard({rental, product, point, clock}: {rental: Rental; pro
         <div><dt>Длительность</dt><dd><Duration rental={rental} clock={clock}/></dd></div>
         <div><dt>Тариф при выдаче</dt><dd>{formatDecimal(rental.hourly_rate_applied, false)} ₽/час</dd></div>
         <div><dt>Итоговая сумма</dt><dd>{rental.final_amount === null
-          ? rental.status === 'active' ? 'Будет определена после возврата' : 'Итоговая стоимость недоступна'
+          ? rental.contract_id ? 'Стоимость оплаченных периодов указана в договоре' : rental.status === 'active' ? 'Будет определена после возврата' : 'Итоговая стоимость недоступна'
           : `${formatDecimal(rental.final_amount, false)} ₽`}</dd></div></dl>
-      {rental.status === 'completed' && <section aria-label="Результат и история тестовой оплаты">
+      {rental.contract_id && <p>Оплата и сроки — в <Link to={`/my-contracts/${rental.contract_id}`}>договоре аренды</Link>.</p>}
+      {!rental.contract_id && rental.status === 'completed' && <section aria-label="Результат и история тестовой оплаты">
         <h4>Тестовая оплата</h4>
         <PaymentState status={rental.payments.at(-1)?.status ?? null}/>
         {rental.payments.length > 0 && <details><summary>История попыток оплаты ({rental.payments.length})</summary>

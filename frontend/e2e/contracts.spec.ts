@@ -149,6 +149,8 @@ test('mocked AC-603: known pending ID reconciles terminal history without anothe
   await page.route('**/api/contracts/*/payments/', r => r.fulfill({json: paid ? [payment()] : []}));
   await page.route(`**/api/contracts/${contractId}/`, r => r.fulfill({json: paid ? contract({status: 'paid', can_pay: false, can_cancel: false}) : contract()}));
   await page.goto(`/my-contracts/${contractId}`); await page.getByRole('button', {name: 'Оплатить договор тестовым методом'}).click(); await expect(page.getByRole('button', {name: 'Проверить прежнюю оплату'})).toBeVisible();
+  // The button appears while the POST is still in flight; this case requires a known payment ID.
+  await expect.poll(() => page.evaluate(key => JSON.parse(sessionStorage.getItem(key) ?? '{}').paymentId, `beri:academic:v1:${customer.id}:pay:${contractId}`)).toBe(payment().id);
   paid = true; await page.reload(); await expect(page.getByText('Оплачен, ожидает выдачи', {exact: true})).toBeVisible(); await expect(page.getByRole('button', {name: /Проверить прежнюю оплату|Оплатить договор/})).toHaveCount(0); expect(posts).toBe(1);
 });
 test('mocked: account switch clears previous operation keys and rejects late private DTO', async ({page}) => {

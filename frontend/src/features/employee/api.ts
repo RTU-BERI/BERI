@@ -138,5 +138,5 @@ export function statusName(status: string) {
 
 export function displayTime(value: string) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'Дата недоступна' : date.toLocaleString('ru-RU');
+  return Number.isNaN(date.getTime()) ? 'Дата недоступна' : date.toLocaleString('ru-RU', {timeZone: 'Europe/Moscow', timeZoneName: 'short'});
 }

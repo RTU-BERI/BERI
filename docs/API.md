@@ -983,3 +983,23 @@ or local price arithmetic is involved. Audit/approval boundary:
 
 Fresh mocked/live evidence, commands and remaining acceptance checks:
 [S3-P6 report](s3-p6-report.md).
+
+
+## AC-FINAL — совместимость клиентских историй
+
+`GET /api/reservations/`, `GET /api/rentals/`, `GET /api/rentals/{id}/`
+сохраняют прежние session/CSRF/ownership правила и добавляют `contract_id: UUID | null`.
+`null` означает прежнюю почасовую запись, UUID — связь с договором. Поле только для чтения;
+ни скрытые данные другого владельца, ни изменение договора через этот DTO не разрешены.
+Frontend допускает отсутствие поля для обратной совместимости со старым Backend,
+но некорректный UUID отклоняет как ошибку ответа.
+
+Договорная строка ведёт в `/my-contracts/{id}`; клиентская история не предлагает для неё
+старую отмену, обратный отсчёт 60 минут или postpayment. Обычные исторические записи
+сохраняют прежние действия. Сам Backend по-прежнему запрещает legacy charge договорной Rental.
+
+Проблемный предвыдачной осмотр оплаченного договора без замены фиксирует `unavailable`
+и `requires_attention`, не отменяя договор и не создавая Rental. `completion_reason`
+для такой ручной обработки не требуется; для прежнего сценария отмены по-прежнему обязательна.
+Публичные HTTP маршруты P1–P5 не менялись. Перечень фактических проверок —
+[ac-final-test-report.md](ac-final-test-report.md).
