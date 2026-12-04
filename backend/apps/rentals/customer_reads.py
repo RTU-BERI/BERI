@@ -30,12 +30,13 @@ def customer_rentals():
             settled_at=F("settled_at"), payment_status=F("latest_status"),
         ),
     ).values("row")[:1]
-    return Rental.objects.select_related("reservation", "product_item").annotate(
+    return Rental.objects.select_related("reservation", "product_item", "contract").annotate(
         payment_rows=Subquery(payments), debt_row=Subquery(debts),
     ).order_by("-started_at", "pk")
 
 
 class CustomerRentalSerializer(serializers.ModelSerializer):
+    contract_id = serializers.UUIDField(source="contract.id", read_only=True, allow_null=True)
     product_id = serializers.IntegerField(source="product_item.product_id", read_only=True)
     pickup_point_id = serializers.IntegerField(source="reservation.pickup_point_id", read_only=True)
     payments = serializers.SerializerMethodField()
@@ -43,7 +44,7 @@ class CustomerRentalSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Rental
-        fields = ("id", "reservation_id", "product_id", "pickup_point_id", "status",
+        fields = ("id", "contract_id", "reservation_id", "product_id", "pickup_point_id", "status",
                   "started_at", "ended_at", "hourly_rate_applied", "final_amount", "payments", "debt")
         read_only_fields = fields
 

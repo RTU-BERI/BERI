@@ -145,8 +145,10 @@ export function ReservationIssue({reservationId}: {reservationId: string}) {
               <label>Описание проблемы<textarea required value={description} onChange={event => setDescription(event.target.value)}/></label>
               <label>Причина замены (до 30 символов)<input required maxLength={30} value={reason} onChange={event => setReason(event.target.value)}/></label>
               <p>Сервер подберёт свободный экземпляр того же товара в вашем пункте выдачи.</p>
-              <label className="employee-check"><input type="checkbox" checked={cancelIfUnavailable} onChange={event => setCancelIfUnavailable(event.target.checked)}/>Если свободной замены нет, отменить бронь с причиной «Нет свободной замены»</label>
-              <p className="employee-help">Если согласие на отмену не отмечено, отсутствие замены приведёт к отказу без сохранения проблемного осмотра. После успешной замены осмотрите новый экземпляр.</p>
+              {history?.contract_status === 'paid' ? <p className="employee-help">Если свободной замены нет, проблемный экземпляр станет недоступен, оплаченный договор потребует ручного разбора. Автоматической отмены или возврата денег не будет.</p> : <>
+                <label className="employee-check"><input type="checkbox" checked={cancelIfUnavailable} onChange={event => setCancelIfUnavailable(event.target.checked)}/>Если свободной замены нет, отменить бронь с причиной «Нет свободной замены»</label>
+                <p className="employee-help">Если согласие на отмену не отмечено, отсутствие замены приведёт к отказу без сохранения проблемного осмотра. После успешной замены осмотрите новый экземпляр.</p>
+              </>}
               <button disabled={!completenessChecked || !description.trim() || !reason.trim()} type="submit">Зафиксировать проблему и заменить</button>
             </form>}
           </fieldset>}

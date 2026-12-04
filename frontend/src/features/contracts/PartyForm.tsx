@@ -11,13 +11,14 @@ export function PartyForm({phone, onChange, disabled}: {phone: string; onChange:
   const [suggestions, setSuggestions] = useState<Address[]>([]); const [addressRevision, setAddressRevision] = useState(0);
   const [inn, setInn] = useState(''); const [orgs, setOrgs] = useState<Organization[]>([]); const [organization, setOrganization] = useState('');
   const [confirmed, setConfirmed] = useState(false); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
-  const generation = useRef(0);
+  const generation = useRef(0); const suggestionsUntil = useRef(0);
   useEffect(() => () => {++generation.current;}, []);
   useEffect(() => {
     const g = ++generation.current; setSuggestions([]); setError(''); setBusy(false);
     if (type !== 'individual' || selected || query.trim().length < 3 || query.trim().length > 200) return;
     const timer = window.setTimeout(() => {
-      setBusy(true); addresses(query.trim()).then(rows => {if (generation.current === g) {setSuggestions(rows); if (!rows.length) setError('Адреса не найдены. Уточните запрос.');}})
+      const requestedAt = Date.now();
+      setBusy(true); addresses(query.trim()).then(rows => {if (generation.current === g) {suggestionsUntil.current = requestedAt + 900000; setSuggestions(rows); if (!rows.length) setError('Адреса не найдены. Уточните запрос.');}})
         .catch(e => {if (generation.current === g) setError(contractError(e));}).finally(() => {if (generation.current === g) setBusy(false);});
     }, 350);
     return () => {window.clearTimeout(timer); ++generation.current;};
@@ -32,6 +33,11 @@ export function PartyForm({phone, onChange, disabled}: {phone: string; onChange:
     const timer = window.setTimeout(() => {setSelected(null); setSuggestions([]); setError('Срок подтверждения адреса истёк. Выберите адрес заново.');}, Math.max(0, selected.until - Date.now()));
     return () => window.clearTimeout(timer);
   }, [selected]);
+  useEffect(() => {
+    if (!suggestions.length) return;
+    const timer = window.setTimeout(() => {setSuggestions([]); setError('Срок подтверждения адреса истёк. Обновите подсказки.');}, Math.max(0, suggestionsUntil.current - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [suggestions]);
   async function searchOrganization() {
     const g = ++generation.current; setBusy(true); setError(''); setOrgs([]); setOrganization(''); setConfirmed(false);
     try {const rows = await organizations(inn); if (generation.current === g) {setOrgs(rows); if (!rows.length) setError('Организация не найдена. Проверьте ИНН.');}}
@@ -47,7 +53,7 @@ export function PartyForm({phone, onChange, disabled}: {phone: string; onChange:
       <label>Адрес<input autoComplete="off" maxLength={200} value={query} onChange={e => {setQuery(e.target.value); setSelected(null);}} aria-describedby="contract-address-help"/></label>
       <p id="contract-address-help">Введите от 3 символов и выберите подтверждённую подсказку. Она действует 15 минут.</p>
       {selected && <p role="status">Адрес выбран: {selected.address.value}</p>}
-      {suggestions.length > 0 && <ul aria-label="Подсказки адреса">{suggestions.map((row, i) => <li key={i}><button type="button" onClick={() => {setSelected({address: row, until: Date.now() + 900000}); setQuery(row.value); setSuggestions([]);}}>{row.value}</button></li>)}</ul>}
+      {suggestions.length > 0 && <ul aria-label="Подсказки адреса">{suggestions.map((row, i) => <li key={i}><button type="button" onClick={() => {if (Date.now() >= suggestionsUntil.current) {setSuggestions([]); setError('Срок подтверждения адреса истёк. Обновите подсказки.'); return;} setSelected({address: row, until: suggestionsUntil.current}); setQuery(row.value); setSuggestions([]);}}>{row.value}</button></li>)}</ul>}
       {!selected && query.length >= 3 && <button type="button" disabled={busy} onClick={() => setAddressRevision(v => v + 1)}>Обновить подсказки</button>}
     </> : <>
       <label>ИНН юридического лица<input inputMode="numeric" maxLength={10} value={inn} onChange={e => {++generation.current; setBusy(false); setInn(e.target.value); setOrgs([]); setOrganization(''); setConfirmed(false);}}/></label>

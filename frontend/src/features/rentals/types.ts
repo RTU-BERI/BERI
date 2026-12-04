@@ -12,6 +12,7 @@ export type Debt = {
 
 export type RentalPayment = {id: string; amount: string; status: PaymentStatus; created_at: string; resolved_at: string | null};
 export type Rental = {
+  contract_id?: string | null;
   id: string; reservation_id: string; product_id: number; pickup_point_id: number;
   status: 'active' | 'completed'; started_at: string; ended_at: string | null;
   hourly_rate_applied: string; final_amount: string | null; payments: RentalPayment[]; debt: Debt | null;

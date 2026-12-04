@@ -10,13 +10,13 @@ const nullableDate = (value: unknown) => value === null || isDate(value);
 
 function contractError(): never {throw new ApiError('invalid_reservation_response', 'Сервер вернул неожиданный формат бронирования. Повторите проверку.');}
 function parseReservation(value: unknown): Reservation {
-  if (!isRecord(value) || !isUuid(value.id) || !isId(value.product_id) || !isId(value.pickup_point_id)
+  if (!isRecord(value) || !isUuid(value.id) || !(value.contract_id === undefined || value.contract_id === null || isUuid(value.contract_id)) || !isId(value.product_id) || !isId(value.pickup_point_id)
     || !(value.assigned_product_item_id === null || isId(value.assigned_product_item_id))
     || !['active', 'cancelled', 'expired', 'fulfilled'].includes(String(value.status))
     || !isDate(value.created_at) || !isDate(value.expires_at)
     || !nullableDate(value.cancelled_at) || !nullableDate(value.completed_at)) contractError();
   // Deliberately discard customer_phone and any other fields the UI does not need.
-  return {id: value.id as string, product_id: value.product_id as number, pickup_point_id: value.pickup_point_id as number,
+  return {contract_id: value.contract_id as string | null | undefined ?? null, id: value.id as string, product_id: value.product_id as number, pickup_point_id: value.pickup_point_id as number,
     assigned_product_item_id: value.assigned_product_item_id as number | null, status: value.status as Reservation['status'],
     created_at: value.created_at as string, expires_at: value.expires_at as string,
     cancelled_at: value.cancelled_at as string | null, completed_at: value.completed_at as string | null};
@@ -29,7 +29,7 @@ function clockFrom(metadata?: ApiMetadata): Clock {
 }
 export const clockNow = (clock: Clock) => clock.epoch + performance.now() - clock.monotonic;
 export const formatReservationDate = (value: string) => new Intl.DateTimeFormat('ru-RU', {
-  day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
+  day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow', timeZoneName: 'short',
 }).format(new Date(value));
 
 export async function getReservations(): Promise<{reservations: Reservation[]; clock: Clock}> {

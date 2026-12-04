@@ -1,5 +1,6 @@
 export type ReservationStatus = 'active' | 'cancelled' | 'expired' | 'fulfilled';
 export type Reservation = {
+  contract_id?: string | null;
   id: string;
   product_id: number;
   pickup_point_id: number;

@@ -281,9 +281,10 @@ def replace_after_inspection(*, actor_account_id, reservation_id, expected_assig
                     or ReservationItemAssignment.objects.filter(product_item=new, released_at__isnull=True).exists()
                     or ReservationItemAssignment.objects.filter(reservation=reservation, product_item=new).exists()):
                 raise ReservationConflict("Новый экземпляр уже занят или использовался в этой брони.")
-            if new is None and completion_reason is None:
-                raise ValidationError({"completion_reason": "Для отмены необходима явная причина."})
             contract = reservation_contract(reservation_id)
+            paid_hold = contract is not None and contract.status == RentalContract.Status.PAID
+            if new is None and not paid_hold and completion_reason is None:
+                raise ValidationError({"completion_reason": "Для отмены необходима явная причина."})
             if contract is not None:
                 reservation.contract = contract
             inspection = _insert_observation(reservation, employee, old, now,

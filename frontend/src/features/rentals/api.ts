@@ -71,7 +71,7 @@ function parsePayment(value: unknown): RentalPayment {
 }
 function parseRental(value: unknown): Rental {
   const id = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
-  if (!record(value) || !uuid(value.id) || !uuid(value.reservation_id) || !id(value.product_id) || !id(value.pickup_point_id)
+  if (!record(value) || !uuid(value.id) || !(value.contract_id === undefined || value.contract_id === null || uuid(value.contract_id)) || !uuid(value.reservation_id) || !id(value.product_id) || !id(value.pickup_point_id)
     || !date(value.started_at) || !amount(value.hourly_rate_applied) || !Array.isArray(value.payments)
     || !(value.final_amount === null || value.final_amount === '0.00' || amount(value.final_amount))
     || !(value.status === 'active' ? value.ended_at === null && value.final_amount === null
@@ -81,7 +81,7 @@ function parseRental(value: unknown): Rental {
     || payments.some((p, index) => index > 0 && Date.parse(p.created_at) < Date.parse(payments[index - 1].created_at))) invalid();
   const debt = value.debt === null ? null : parseDebt(value.debt);
   if (debt && debt.rental_id !== value.id) invalid();
-  return {id: value.id, reservation_id: value.reservation_id, product_id: value.product_id as number, pickup_point_id: value.pickup_point_id as number,
+  return {contract_id: value.contract_id as string | null | undefined ?? null, id: value.id, reservation_id: value.reservation_id, product_id: value.product_id as number, pickup_point_id: value.pickup_point_id as number,
     status: value.status as Rental['status'], started_at: value.started_at, ended_at: value.ended_at as string | null,
     hourly_rate_applied: value.hourly_rate_applied, final_amount: value.final_amount as string | null, payments, debt};
 }

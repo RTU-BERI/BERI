@@ -4,6 +4,7 @@ from .models import Reservation
 
 
 class ReservationSerializer(serializers.ModelSerializer):
+    contract_id = serializers.UUIDField(source="contract.id", read_only=True, allow_null=True)
     product_id = serializers.IntegerField(
         source="initial_product_item.product_id",
         read_only=True,
@@ -19,6 +20,7 @@ class ReservationSerializer(serializers.ModelSerializer):
         model = Reservation
         fields = (
             "id",
+            "contract_id",
             "product_id",
             "pickup_point_id",
             "assigned_product_item_id",
