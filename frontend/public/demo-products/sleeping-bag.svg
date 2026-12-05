@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Спальный мешок — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#eef4e9"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <path d="M268 135c0-65 184-65 184 0v205c0 75-184 75-184 0z" fill="#769f97"/><ellipse cx="360" cy="137" rx="65" ry="44" fill="#405c60"/><ellipse cx="360" cy="143" rx="47" ry="30" fill="#c9d7ba"/><path d="M281 213h158m-158 43h158m-158 43h158m-158 43h158" stroke="#a9c2af" stroke-width="8"/><path d="M426 181v172" stroke="#344e57" stroke-width="8"/><path d="M425 193h19v23" fill="none" stroke="#edc779" stroke-width="7"/>
+</svg>

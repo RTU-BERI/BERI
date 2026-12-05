@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Кемпинговая мебель — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#eef4e9"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <path d="M199 201h330v39H199z" fill="#b9cbb2"/><path d="m226 243 46 137m230-137-42 137m-233 0 270-137" stroke="#526d68" stroke-width="11"/><path d="M137 205h48v88h-48zM114 294h100v28H114z" fill="#87a897"/><path d="m121 322 16 65m65-65-13 65" stroke="#526d68" stroke-width="10"/><path d="M545 205h48v88h-48zM518 294h102v28H518z" fill="#87a897"/><path d="m527 322 17 65m63-65-13 65" stroke="#526d68" stroke-width="10"/>
+</svg>

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Велосипед — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#f8eee7"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <circle cx="202" cy="314" r="86" fill="#f7fafc" stroke="#334e67" stroke-width="14"/><circle cx="515" cy="314" r="86" fill="#f7fafc" stroke="#334e67" stroke-width="14"/><path d="m203 314 94-145 70 145h-164l89-102h161l62 102M441 204l-28-71h64m-179 37-15-35m-28 0h64" fill="none" stroke="#e2935a" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/><circle cx="366" cy="314" r="18" fill="#334e67"/><path d="m365 314 28 23h18" fill="none" stroke="#334e67" stroke-width="10"/>
+</svg>

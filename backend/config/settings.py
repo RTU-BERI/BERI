@@ -178,6 +178,7 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # S1-P4 local demo: the env flag alone cannot assert a safe server binding.
 BERI_DEMO_REGISTRATION_ENABLED = env.bool("BERI_DEMO_REGISTRATION_ENABLED", default=False)
+BERI_DEMO_DATA_ENABLED = env.bool("BERI_DEMO_DATA_ENABLED", default=False)
 BERI_LOCAL_BIND_CONFIRMED = False  # set only by run_local_demo, or explicit tests
 CACHES = {
     "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},

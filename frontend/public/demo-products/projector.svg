@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Проектор — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#eaf2fc"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <path d="m422 199 142-91v250L422 284" fill="#cbe0fa" opacity=".8"/><path d="M184 203h258v121H184z" fill="#eef2f7"/><path d="m184 203 51-40h213l-6 40" fill="#c3d1e2"/><circle cx="390" cy="260" r="42" fill="#3d536f"/><circle cx="390" cy="260" r="26" fill="#80b5e6"/><path d="M204 242h94m-94 21h94m-94 21h94" stroke="#8da1bd" stroke-width="10"/><path d="M215 325v18m193-18v18" stroke="#3d536f" stroke-width="13"/>
+</svg>

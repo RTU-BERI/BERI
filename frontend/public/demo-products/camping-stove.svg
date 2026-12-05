@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Туристическая горелка — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#eef4e9"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <rect x="287" y="253" width="148" height="141" rx="34" fill="#bf9b64"/><path d="M309 248v-37h104v37" fill="#78928b"/><ellipse cx="361" cy="210" rx="64" ry="17" fill="#405c60"/><path d="m310 209-29-41m131 41 29-41m-79 42v-60" stroke="#405c60" stroke-width="14" stroke-linecap="round"/><path d="M333 185c-17-32 12-51 21-81 9 28 41 53 18 81" fill="#edc779"/><path d="M313 288h96m-96 24h96" stroke="#dbc39d" stroke-width="8"/>
+</svg>

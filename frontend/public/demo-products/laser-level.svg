@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Лазерный уровень — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#fcf5e8"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <path d="M360 78v312M145 245h430" stroke="#78bd87" stroke-width="7" opacity=".65"/><rect x="266" y="158" width="188" height="170" rx="21" fill="#edbd4b"/><path d="M283 160h153v43H283z" fill="#3c526b"/><rect x="301" y="218" width="116" height="72" rx="10" fill="#344b62"/><path d="M359 224v60m-49-31h98" stroke="#88de94" stroke-width="6"/><path d="M295 328v37m132-37v37m-79-37v47" stroke="#425970" stroke-width="16" stroke-linecap="round"/>
+</svg>

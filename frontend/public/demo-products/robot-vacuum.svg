@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Робот-пылесос — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#edf4f6"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <ellipse cx="360" cy="304" rx="175" ry="87" fill="#45637a"/><path d="M185 263v42c0 99 350 99 350 0v-42" fill="#718da3"/><ellipse cx="360" cy="263" rx="175" ry="87" fill="#dce7ec"/><ellipse cx="360" cy="263" rx="145" ry="64" fill="#a9c4d0"/><ellipse cx="360" cy="238" rx="48" ry="25" fill="#4b697d"/><ellipse cx="360" cy="229" rx="48" ry="25" fill="#dce7ec"/><path d="M456 275h22" stroke="#4b697d" stroke-width="12" stroke-linecap="round"/><path d="M269 334h90" stroke="#b9d4de" stroke-width="11" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Кофемашина — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#edf4f6"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <rect x="243" y="113" width="236" height="280" rx="21" fill="#526f84"/><rect x="267" y="140" width="188" height="72" rx="11" fill="#a7c3cf"/><circle cx="298" cy="175" r="16" fill="#dce8ec"/><path d="M331 160h96m-96 23h96" stroke="#64899d" stroke-width="8"/><path d="M269 235h186v135H269z" fill="#dce8ec"/><path d="M332 220v44h54v-44" fill="#314e64"/><path d="M310 284h100v58c0 38-100 38-100 0z" fill="#b9926e"/><path d="M410 294h19c26 0 26 39 0 39h-19" fill="none" stroke="#b9926e" stroke-width="12"/><path d="M268 373h188" stroke="#8eabba" stroke-width="12"/>
+</svg>

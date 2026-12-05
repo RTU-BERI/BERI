@@ -1,7 +1,7 @@
 # БЕРИ — Specification.md для Codex
 
-> **Версия документа:** 1.3.5
-> **Актуализация:** 2026-12-04
+> **Версия документа:** 1.4.0
+> **Актуализация:** 2026-12-05
 > **Репозиторий:** https://github.com/RTU-BERI/BERI
 > **База AC-P6:** `1a806d562eec6f73edddebb6e7a5e38c376aa0a9` (PR #33), `feature/ac-frontend` → `academic/rental-contracts`. В базе присутствуют реализации P1–P5 и PR #28–33. Это не ветка публикации в develop.
 > **База AC-P2:** `dd47ed9e02920da68db4f72a782e3a8b7fc1a71a` (merge PR #30), `feature/ac-extensions-payments` → `academic/rental-contracts`; исходный SHA `35be058f6991b7d850876e9226eecc531a4ce14e` является предком базы.
@@ -12,6 +12,32 @@
 >
 > **Исторический статус S3-P6:** PR #18–26 merged. S3-P6 реализует `/my-rentals`, активные/завершённые аренды, исторический тариф/итог, историю sandbox-оплаты и полное погашение долга. По отдельному разрешению пользователя добавлены только два защищённых клиентских GET; модели/миграции/финансовые сервисы не менялись. [Отчёт](s3-p6-report.md), [согласованный контракт](s3-p6-backend-contract-request.md). DONE до приёмки/merge не заявлен; правила §2, записи коллег и исторические даты сохранены.
 > **Хранение:** пользователь 31.10.2026 разрешил включать этот `Specification.md` в Git и удалённый репозиторий вместе с изменениями проекта. Файл должен входить в соответствующий PR. Это не разрешение Codex выполнять commit/push/merge: правила §2 сохраняются.
+
+## AC-DEMO-READINESS — 05.12.2026, MINOR 1.4.0
+
+База — merge PR №35 `c1b81fb1111554d9467a41153a1b88797eccffc7`, ветка
+`feature/ac-demo-readiness` → `academic/rental-contracts`. Основные main/develop не меняются.
+
+Добавлены самостоятельные обратно совместимые возможности: безопасный единый
+запуск/остановка и идемпотентное demo-наполнение. Поэтому выбран MINOR1.4.0;
+публичные REST API, канонические модели, менеджеры, валидаторы и миграции не менялись.
+
+Seed создаёт состояния обычными P1/P2/осмотр/issue/return сервисами, со стабильными
+идентификаторами и отдельным session advisory lock, без большой финансовой atomic,
+SQL-имитаций истории, сброса паролей и удаления пользовательских данных. Synthetic
+адреса seed явно помечены; настоящий поиск ЮЛ выполняется через P5/сохранённый P5 source.
+
+Добавлен защищённый read-only Admin истории, недоступный обычному staff и закрытый
+для POST/actions/изменения/удаления. Прежние права Account/Employee/Group/catalog сохранены.
+Фоновый запуск вызывает только существующие команды; общий kernel-lock настоящего
+bot entrypoint предотвращает второй локальный polling, в том числе при прямом запуске.
+
+Фактические прогоны, live evidence, ограничения и путь к приватным credentials
+описаны в [ac-demo-readiness-report.md](ac-demo-readiness-report.md);
+[матрица](ac-demo-coverage.md), [демонстрация](ac-demo-guide.md).
+Исторические числа/статусы AC-FINAL ниже не переписываются. Telegram PASS допускается
+только после реального Start/уведомления/confirm/PDF, а не после getMe.
+Commit/push/PR/merge требуют отдельного согласования пользователя.
 
 ## Итоговый статус AC-FINAL — 04.12.2026
 
@@ -535,6 +561,7 @@ Frontend сохранён, Backend/миграции/global CSS/dependencies бе
 
 | Дата | Версия | Изменения | Основание |
 |---|---|---|---|
+| 2026-12-05 | **1.3.5 → 1.4.0 (MINOR)** | AC-DEMO-READINESS: единый запуск/остановка, seed, read-only Admin, локальные изображения и проверка готовности | feature/ac-demo-readiness; фактические результаты и Telegram/Windows ограничения — ac-demo-readiness-report.md; публикация не выполнялась |
 | 2026-12-03 | **1.3.3 → 1.3.4 (PATCH)** | AC-P6 AC-601–605: оформление/предоплата/история/PDF/Telegram и договорные признаки employee UI; README/API/auth/setup/report/guide, без Backend и global CSS | `feature/ac-frontend` → `academic/rental-contracts`, PR pending; base `1a806d562eec6f73edddebb6e7a5e38c376aa0a9`. Фактические проверки и внешние ограничения — ac-p6-report.md. Независимые approvals, staging/commit/push/PR/merge не выполнялись |
 | 2026-12-02 | **1.3.0 → 1.3.1 (PATCH)** | AC-P5: DaData/подписанные адреса/сервисы P1, ЦБ USD/EUR/Decimal/cache/fallback/команда, privacy/rate limits и тесты | feature/ac-integrations → academic/rental-contracts, base5bbd6ed (PR28); модели/миграции/прочие пулы неизменны; фактические тесты и live-оговорки — ac-p5-report.md; commit/push/PR/merge не выполнялись |
 | 2026-12-02 | **1.2.14 → 1.3.0 (MINOR)** | AC-FOUNDATION: отдельный учебный контекст, пять приложений, десять моделей, контракт API/сервисов, изоляция БД, тестовые DTO/factories. История основного БЕРИ сохранена | `feature/ac-foundation` → `academic/rental-contracts`, base35be058. Фактические проверки и ограничения — ac-foundation-report.md; бизнес-пулы не реализованы, commit/push/PR/merge не выполнялись |

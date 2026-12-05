@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Электролобзик — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#fcf5e8"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <path d="M245 231v-65c0-41 26-63 63-63h82c31 0 54 20 54 54v77h-46v-72c0-10-7-17-17-17h-65c-17 0-25 9-25 26v60" fill="#4e9a96"/><path d="M221 227h234v103H221z" fill="#edbd4b"/><path d="M197 330h282v32H197z" fill="#7a8fa7"/><path d="M379 363v53" stroke="#6b7f98" stroke-width="11"/><path d="M242 263h79m-79 21h79" stroke="#ae7d1a" stroke-width="10"/><path d="M432 221v-32h32" fill="none" stroke="#344b62" stroke-width="13"/>
+</svg>

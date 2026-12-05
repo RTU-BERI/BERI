@@ -47,3 +47,6 @@ node_modules/
 frontend/dist/
 frontend/test-results/
 frontend/playwright-report/
+
+# Local demo supervisor state, private credentials and logs
+.demo-runtime/

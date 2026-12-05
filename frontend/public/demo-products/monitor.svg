@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Монитор — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#eaf2fc"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <rect x="160" y="111" width="400" height="242" rx="12" fill="#263b55"/><path d="M176 127h368v204H176z" fill="#cce2f7"/><path d="M178 287c95-135 204 70 366-128v172H178" fill="#7ba9df"/><path d="M330 354v36h60v-36m-99 48h138" fill="#8296ae" stroke="#8296ae" stroke-width="16" stroke-linecap="round"/>
+</svg>

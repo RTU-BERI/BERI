@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Планшет — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#eaf2fc"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <rect x="252" y="94" width="216" height="298" rx="23" fill="#27394f"/><rect x="267" y="116" width="186" height="242" rx="5" fill="#dbeafe"/><circle cx="360" cy="375" r="7" fill="#94a3b8"/><path d="m285 294 48-56 34 24 67-73v147H285z" fill="#7aa9e7"/><path d="m498 143-18 207" stroke="#52647d" stroke-width="15" stroke-linecap="round"/>
+</svg>

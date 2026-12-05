@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Палатка — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#eef4e9"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <path d="m126 364 187-247h112l170 247z" fill="#8eb39a"/><path d="m126 364 187-247 93 247z" fill="#c4d5b7"/><path d="m220 364 93-176 64 176z" fill="#405d5d"/><path d="m425 117-19 247m-94-247-185 247" stroke="#526d68" stroke-width="9"/><path d="M110 379h500" stroke="#8faaa2" stroke-width="9" stroke-linecap="round"/>
+</svg>
