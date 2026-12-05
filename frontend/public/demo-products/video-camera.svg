@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Видеокамера — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#edf0f8"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <path d="M229 200h218v154H229z" fill="#485873"/><path d="M447 218h59v118h-59z" fill="#283e56"/><ellipse cx="506" cy="277" rx="24" ry="59" fill="#7898b8"/><path d="M269 200v-54h137v54" fill="none" stroke="#485873" stroke-width="21"/><path d="m230 229-98-41v126l98 19z" fill="#849db5"/><path d="M137 205v91l76 20v-74z" fill="#d8e5ef"/><path d="M265 225h117m-117 23h117" stroke="#7e94ae" stroke-width="9"/><path d="M276 354v29h119v-29" fill="#283e56"/>
+</svg>

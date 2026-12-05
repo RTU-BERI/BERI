@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Спортивный инвентарь — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#f8eee7"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <circle cx="267" cy="238" r="105" fill="#e7a76c"/><path d="M162 238h210M267 133v210m-79-172c84 40 84 91 0 132m159-132c-84 40-84 91 0 132" fill="none" stroke="#8e5c38" stroke-width="8"/><path d="M365 343h184" stroke="#556e87" stroke-width="28"/><rect x="356" y="294" width="36" height="98" rx="9" fill="#405770"/><rect x="521" y="294" width="36" height="98" rx="9" fill="#405770"/><rect x="391" y="311" width="24" height="65" rx="7" fill="#718ca4"/><rect x="498" y="311" width="24" height="65" rx="7" fill="#718ca4"/>
+</svg>

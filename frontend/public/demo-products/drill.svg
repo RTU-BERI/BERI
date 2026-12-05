@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Дрель — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#fcf5e8"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <path d="M200 184h214l40 34-24 58H277l-24-21h-53z" fill="#edbd4b"/><path d="M415 191h46v71h-46z" fill="#42536b"/><path d="M461 213h91v20h-91" fill="#899bb0"/><path d="m284 275 71 1-20 105h-74z" fill="#42536b"/><path d="M260 361h93v41h-93z" fill="#edbd4b"/><path d="M304 278h34v31h-34" fill="#f8d579"/><path d="M217 204h48m-48 21h48" stroke="#ad7d1e" stroke-width="8"/>
+</svg>

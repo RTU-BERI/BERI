@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Моющий пылесос — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#edf4f6"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <path d="M230 252c0-52 174-52 174 0v94H230z" fill="#94b7c5"/><ellipse cx="315" cy="346" rx="102" ry="30" fill="#4b697d"/><circle cx="251" cy="345" r="30" fill="#2f4b60"/><circle cx="379" cy="345" r="30" fill="#2f4b60"/><path d="M306 219c-11-112 136-132 141-26v124" fill="none" stroke="#526f84" stroke-width="24"/><path d="m450 235 42 125m-30-1h69" stroke="#8fa4b5" stroke-width="17" stroke-linecap="round"/><path d="M280 239h70v49h-70" fill="#d8e8ed"/>
+</svg>

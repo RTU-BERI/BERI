@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Сноуборд — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#f8eee7"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <path d="M305 88c13-26 63-26 75 0l93 286c10 31-49 57-67 27L276 131c-10-19 16-39 29-43z" fill="#7ca6d3"/><path d="m297 127 125 249" stroke="#cfe2f4" stroke-width="19"/><path d="m338 210 62-22 22 39-69 26zM375 294l64-21 23 39-70 27z" fill="#344c64"/><path d="m352 222 29-10m8 93 29-11" stroke="#f3bd61" stroke-width="10" stroke-linecap="round"/>
+</svg>

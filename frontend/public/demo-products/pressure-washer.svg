@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Мойка высокого давления — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#edf4f6"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <path d="M267 201h142l28 172H247z" fill="#ddb65b"/><path d="M278 207v-74h122v74" fill="none" stroke="#3c5a70" stroke-width="17"/><circle cx="271" cy="376" r="31" fill="#3c5a70"/><circle cx="416" cy="376" r="31" fill="#3c5a70"/><path d="M282 245h109v70H282z" fill="#3c5a70"/><path d="M439 270c97 7 82-93 24-112" fill="none" stroke="#617f93" stroke-width="14"/><path d="m451 156-45-53m-5-6 68 16m-31-6 7-35" fill="none" stroke="#3c5a70" stroke-width="12" stroke-linecap="round"/><path d="M325 337h23" stroke="#f8df9c" stroke-width="10"/>
+</svg>

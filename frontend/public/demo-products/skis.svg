@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Лыжи — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#f8eee7"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <path d="M260 93c0-24 36-34 39 0l20 302c2 25-38 25-40 0z" fill="#e2935a"/><path d="M370 91c0-24 36-34 39 0l20 302c2 25-38 25-40 0z" fill="#72a7a4"/><path d="m253 129 63 12m46-13 62 12" stroke="#faf6ed" stroke-width="15"/><path d="M276 222h36v60h-36m95-61h36v60h-36" fill="#344c64"/><path d="m469 94-29 295m58-283-28 290" stroke="#8296ae" stroke-width="7"/><path d="m426 371 31 3m-9 13 31 3" stroke="#344c64" stroke-width="9"/>
+</svg>

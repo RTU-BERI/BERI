@@ -1,5 +1,24 @@
 # AC-P4 — Telegram-бот БЕРИ
 
+## Единый запуск и блокировка polling (05.12.2026)
+
+`./start_demo.sh` из корня учебной копии запускает Backend/Web, polling и scheduler,
+PDF/expiry/ежедневный FX. `./stop_demo.sh` завершает только собственный запуск.
+Прямой `python -m bot` остаётся доступен, но сам держит общий kernel-lock по SHA256
+token; второй локальный poller с тем же token отказывает без getUpdates. Scheduler
+этот polling-lock не захватывает. Файл lock нельзя удалять вручную для обхода проверки.
+
+Один token не следует запускать одновременно на другом компьютере: локальная kernel-lock
+не координирует удалённые узлы. На Mac/Linux используется flock, Windows — msvcrt;
+новая Windows runtime-проверка на Mac не заявляется.
+
+Bot/scheduler получают только три bot-настройки, без DB/Django/DaData credentials.
+GetMe проверяет username до старта; готовность polling выводится только после захвата
+lock и проверки Telegram. Missing token не блокирует Web, но не считается рабочим ботом.
+Фактический live результат текущей интеграции — [отчёт](../docs/ac-demo-readiness-report.md).
+Ниже сохранена историческая инструкция P4.
+
+
 Версия 1.0 от 03.12.2026. Python 3.13, aiogram 3.34.0, httpx 0.29.0,
 tzdata 2026.5 (в том числе Europe/Moscow на Windows). Эти версии реально установлены
 и проверены на Python 3.13.16. ReportLab и Django в процессе бота не нужны.

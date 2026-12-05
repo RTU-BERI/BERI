@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Самокат — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#f8eee7"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <circle cx="231" cy="365" r="35" fill="#405770"/><circle cx="506" cy="365" r="35" fill="#405770"/><path d="M225 345h243l33-30-45-187" fill="none" stroke="#72a7a4" stroke-width="18" stroke-linejoin="round"/><path d="M411 118h93" stroke="#334e67" stroke-width="17" stroke-linecap="round"/><path d="m459 129 44 206" stroke="#405770" stroke-width="11"/><path d="M217 342h230" stroke="#e2935a" stroke-width="14" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Перфоратор — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#fcf5e8"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <path d="M172 171h245l42 34v80H209l-37-35z" fill="#edbd4b"/><path d="M176 189h-36v111h83v-29h-51v-54h37" fill="#3e536b"/><path d="M418 181h64v93h-64" fill="#3e536b"/><path d="M483 212h111v22H483" fill="#899bb0"/><path d="m262 284 80 1-22 112h-84z" fill="#3e536b"/><path d="M395 278v88h35v-88" fill="#52677f"/><path d="M376 284h75" stroke="#263b55" stroke-width="15" stroke-linecap="round"/>
+</svg>

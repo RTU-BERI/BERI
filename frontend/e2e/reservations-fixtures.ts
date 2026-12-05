@@ -12,6 +12,9 @@ export function reservation(overrides: Partial<Reservation> = {}): Reservation {
 }
 export async function mockReservations(page: Page, records: Reservation[] = [], options: {anonymous?: boolean; employee?: boolean} = {}) {
   await mockProductApi(page);
+  // Mocked UI owns its initial CSRF state; it must not inherit a real-server cookie.
+  await page.context().addCookies([{name: 'csrftoken', value: 'synthetic-csrf', url: 'http://localhost:5173'}]);
+  await page.route('**/api/telegram/binding/', route => route.fulfill({json: {linked: false, telegram_user_id: null, linked_at: null}}));
   await page.route('**/api/auth/me/', route => route.fulfill({json: options.anonymous ? {authenticated: false, user: null}
     : {authenticated: true, user: {...customer, account_type: options.employee ? 'employee' : 'customer'}}}));
   await page.route('**/api/auth/csrf/', async route => {

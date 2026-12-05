@@ -1,5 +1,33 @@
 # Запуск и передача AC-FOUNDATION
 
+## Единый запуск AC-DEMO-READINESS (05.12.2026)
+
+После первой настройки используйте `./start_demo.sh` и `./stop_demo.sh` из своей
+учебной копии. `--seed` разрешает наполнение после проверки среды, а `--status`
+показывает компоненты. Runtime-файлы игнорируются Git. Установку зависимостей
+выполняют отдельно; обычный start не скачивает пакеты.
+
+Локальная `.env.demo` (пример без секретов):
+
+```dotenv
+DEMO_PYTHON=/absolute/existing/venv/bin/python
+DEMO_COMPOSE_PROJECT=beri-ac-final
+DEMO_POSTGRES_VOLUME=beri-ac-final_academic_postgres_data
+DEMO_RUNTIME_DIR=/absolute/private/demo-runtime
+```
+
+Подставляйте собственные существующие project/volume/venv. Несовпадение с Compose,
+портом, образом PG17, фактической БД или пользователем вызывает безопасный отказ.
+Не копируйте пример поверх уже существующего `.env`; локальный пароль БД сохраняется.
+Для наполнения добавить только `BERI_DEMO_DATA_ENABLED=True` в backend/.env.
+Внимание: `DB_NAME=beri_academic`, loopback host и отдельный порт (на проверенном Mac55434),
+не основной beri/5432/55432. Полный порядок — [ac-demo-guide.md](ac-demo-guide.md).
+
+Telegram отсутствует — Web запускается, но bot/scheduler явно not-configured/not-started.
+DaData отсутствует — Web доступен, соответствующий API возвращает штатную ошибку.
+Сбой ЦБ использует существующий cache/fallback, вымышленный курс не подставляется.
+
+
 ## Итоговый статус AC-FINAL — 04.12.2026
 
 PR [28](https://github.com/RTU-BERI/BERI/pull/28)–[34](https://github.com/RTU-BERI/BERI/pull/34)

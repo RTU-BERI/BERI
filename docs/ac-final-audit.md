@@ -1,5 +1,11 @@
 # AC-FINAL — независимый итоговый аудит
 
+> **Продолжение 05.12.2026:** AC-DEMO-READINESS основан на объединённом PR №35.
+> Ниже сохранён исторический аудит 04.12.2026. Новые проверки и итог live Telegram
+> приведены в [отчёте готовности](ac-demo-readiness-report.md) и [матрице demo](ac-demo-coverage.md).
+> Исторические24PASS/6PARTIAL и14PASS/2PARTIAL не заменяются обещанием нового результата.
+
+
 Дата: **04.12.2026**. База: `db352183e654a8428b7c8ef30c5e9f3ca4048696` (PR №34),
 `academic/rental-contracts`; исправления только в `feature/ac-final-integration`.
 

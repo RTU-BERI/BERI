@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Ноутбук — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#eaf2fc"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <path d="M204 126h312v208H204z" fill="#26364f"/><path d="M220 142h280v174H220z" fill="#dbeafe"/><path d="m178 334-38 36v17h440v-17l-38-36z" fill="#8da1bd"/><path d="M318 347h84l12 17H306z" fill="#475569"/><path d="m246 275 62-58 42 33 65-76 61 101" fill="none" stroke="#4f8ce0" stroke-width="12"/>
+</svg>

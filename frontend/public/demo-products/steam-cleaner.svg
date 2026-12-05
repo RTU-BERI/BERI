@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Пароочиститель — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#edf4f6"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <path d="M293 203h111l26 145H269z" fill="#94b7c5"/><path d="M310 211v-81c0-53 77-53 77 0v81" fill="none" stroke="#4b697d" stroke-width="24"/><path d="M289 348h124l35 41H255z" fill="#4b697d"/><path d="M332 166h35v51h-35z" fill="#d8e8ed"/><path d="M455 195c30-26 7-34 35-60m-19 103c30-26 7-34 35-60" fill="none" stroke="#b7d5df" stroke-width="10" stroke-linecap="round"/><path d="M308 274h81" stroke="#d8e8ed" stroke-width="11"/>
+</svg>

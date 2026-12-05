@@ -31,7 +31,8 @@ class ContractFoundationTests(AcademicFixtures, TestCase):
         for model in academic:
             self.assertIsInstance(model._meta.pk,models.UUIDField)
             self.assertEqual(model._meta.base_manager_name,"objects")
-            self.assertFalse(admin.site.is_registered(model))
+            from apps.demo_admin import HistoryReadOnlyAdmin
+            self.assertIsInstance(admin.site._registry[model], HistoryReadOnlyAdmin)
             for field in model._meta.fields:
                 if field.is_relation:self.assertIs(field.remote_field.on_delete,models.PROTECT)
 

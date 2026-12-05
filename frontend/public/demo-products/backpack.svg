@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Туристический рюкзак — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#eef4e9"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <path d="M302 133v-20c0-39 116-39 116 0v20" fill="none" stroke="#405c60" stroke-width="17"/><rect x="248" y="127" width="224" height="276" rx="49" fill="#84a897"/><path d="M275 129h170v99H275z" fill="#b4c8ad"/><rect x="282" y="258" width="156" height="118" rx="20" fill="#5c837d"/><path d="M290 288h140" stroke="#d4dfca" stroke-width="8"/><path d="M276 155v122m166-122v122" stroke="#3b5b60" stroke-width="16"/><path d="M237 241h-21v97h27m235-97h27v97h-26" fill="none" stroke="#6c9188" stroke-width="19"/>
+</svg>

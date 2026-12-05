@@ -9,6 +9,7 @@ from .config import load_settings
 from .privacy import configure_logging
 from .ui import Controller
 from .scheduler import run
+from .polling_lock import polling_lock
 
 
 def arguments():
@@ -30,25 +31,30 @@ async def main(args):
         if args.scheduler:
             await run(bot, backend, once=args.once)
         else:
-            controller = Controller(bot, backend)
-            router = Router()
-            router.message.register(controller.message)
-            router.callback_query.register(controller.callback)
+            with polling_lock(settings.telegram_token):
+                controller = Controller(bot, backend)
+                router = Router()
+                router.message.register(controller.message)
+                router.callback_query.register(controller.callback)
 
-            @router.errors()
-            async def safe_error(event):
-                logging.getLogger("bot.handlers").warning("handler_failed")
-                return True
+                @router.errors()
+                async def safe_error(event):
+                    logging.getLogger("bot.handlers").warning("handler_failed")
+                    return True
 
-            dispatcher = Dispatcher()
-            dispatcher.include_router(router)
-            await dispatcher.start_polling(
-                bot,
-                allowed_updates=["message", "callback_query"],
-                polling_timeout=10,
-                tasks_concurrency_limit=16,
-                close_bot_session=False,
-            )
+                dispatcher = Dispatcher()
+                dispatcher.include_router(router)
+                # Readiness is emitted only after the shared kernel lock and
+                # a genuine Telegram identity request; no update is consumed.
+                await bot.get_me()
+                print("bot_polling_ready", flush=True)
+                await dispatcher.start_polling(
+                    bot,
+                    allowed_updates=["message", "callback_query"],
+                    polling_timeout=10,
+                    tasks_concurrency_limit=16,
+                    close_bot_session=False,
+                )
     finally:
         await backend.close()
         await session.close()

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Игровая приставка — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#eaf2fc"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <path d="m235 116 105-17 16 244-126 11z" fill="#e7edf5"/><path d="m340 99 48 18 10 226h-42" fill="#24384f"/><path d="M260 140v132" stroke="#94a3b8" stroke-width="7"/><circle cx="369" cy="310" r="5" fill="#5cd6cc"/><path d="M374 295c-20 0-30 16-37 44l-13 48c-5 24 14 34 31 13l27-30h84l27 30c17 21 36 11 31-13l-13-48c-7-28-17-44-37-44z" fill="#49617d"/><path d="M370 319v34m-17-17h34" stroke="#dce5ef" stroke-width="9"/><circle cx="472" cy="324" r="7" fill="#7ad8cd"/><circle cx="487" cy="342" r="7" fill="#90b9ec"/>
+</svg>

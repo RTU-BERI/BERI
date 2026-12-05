@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Фотоаппарат — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#edf0f8"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <path d="M192 190h80l24-45h128l30 45h74v173H192z" fill="#485873"/><path d="M202 202h315v48H202z" fill="#6c7c94"/><circle cx="361" cy="282" r="86" fill="#253b53"/><circle cx="361" cy="282" r="63" fill="#7e9ab8"/><circle cx="361" cy="282" r="42" fill="#3a5775"/><circle cx="347" cy="268" r="15" fill="#bad4e5"/><path d="M217 164h49v26h-49" fill="#485873"/><rect x="437" y="213" width="50" height="22" rx="5" fill="#d6e1eb"/>
+</svg>

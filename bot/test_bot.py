@@ -343,3 +343,65 @@ class SchedulerTests(IsolatedAsyncioTestCase):
         await tick(self.bot, self.backend)
         self.bot.send_message.assert_not_called()
         self.backend.result.assert_not_called()
+
+
+class PollingLockTests(TestCase):
+    def test_same_token_cannot_be_polled_twice_and_lock_file_is_not_unlinked(self):
+        import tempfile
+        from pathlib import Path
+        from .polling_lock import polling_lock, PollingAlreadyRunning
+        with tempfile.TemporaryDirectory() as directory:
+            with polling_lock('synthetic-polling-lock-unit-token', directory=directory):
+                with self.assertRaises(PollingAlreadyRunning):
+                    with polling_lock('synthetic-polling-lock-unit-token', directory=directory):
+                        self.fail('A second owner acquired the polling lock')
+                with polling_lock('another-synthetic-unit-token', directory=directory):
+                    pass
+            files=list(Path(directory).glob('*.lock'))
+            self.assertEqual(len(files),2)
+            with polling_lock('synthetic-polling-lock-unit-token', directory=directory):
+                pass
+
+    def test_other_process_cannot_acquire_same_token_lock(self):
+        import subprocess
+        import sys
+        import tempfile
+        from pathlib import Path
+        from .polling_lock import polling_lock
+        code = (
+            'from bot.polling_lock import polling_lock,PollingAlreadyRunning;import sys\n'
+            'try:\n'
+            ' with polling_lock("synthetic-polling-lock-unit-token",directory=sys.argv[1]):\n'
+            '  raise SystemExit(3)\n'
+            'except PollingAlreadyRunning:\n'
+            ' print("blocked")\n'
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            with polling_lock('synthetic-polling-lock-unit-token', directory=directory):
+                result=subprocess.run([sys.executable,'-c',code,directory],cwd=Path(__file__).resolve().parent.parent,
+                    capture_output=True,text=True,timeout=10)
+                self.assertEqual(result.returncode,0)
+                self.assertEqual(result.stdout.strip(),'blocked')
+
+    def test_kernel_releases_lock_after_unexpected_poller_exit(self):
+        import subprocess
+        import sys
+        import tempfile
+        from pathlib import Path
+        from .polling_lock import polling_lock
+        code = (
+            'from bot.polling_lock import polling_lock;import sys,time\n'
+            'with polling_lock("synthetic-polling-lock-unit-token",directory=sys.argv[1]):\n'
+            ' print("ready",flush=True);time.sleep(60)\n'
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            child=subprocess.Popen([sys.executable,'-c',code,directory],cwd=Path(__file__).resolve().parent.parent,
+                stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+            try:
+                self.assertEqual(child.stdout.readline().strip(),'ready')
+                child.terminate();child.wait(timeout=10)
+                with polling_lock('synthetic-polling-lock-unit-token', directory=directory):
+                    pass
+            finally:
+                if child.poll() is None:child.kill();child.wait(timeout=5)
+                child.stdout.close();child.stderr.close()

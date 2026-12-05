@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Шуруповёрт — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#fcf5e8"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <path d="M262 137h142l53 35v76H284l-22-28z" fill="#4e9a96"/><path d="M410 151h61v84h-61" fill="#344b62"/><path d="M472 180h74v16h-74" fill="#a7b6c7"/><path d="m294 248 81 1-20 122h-84z" fill="#344b62"/><path d="M258 362h118v45H258z" fill="#4e9a96"/><path d="M309 256h32v32h-32" fill="#efbd4c"/><path d="M282 162h59m-59 21h59" stroke="#2c6b70" stroke-width="8"/>
+</svg>

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Штатив — демонстрационная иллюстрация БЕРИ</title>
+  <desc id="desc">Оригинальное векторное изображение товара для учебного каталога; не фотография и не реклама конкретного производителя.</desc>
+  <rect width="720" height="480" rx="24" fill="#edf0f8"/>
+  <circle cx="360" cy="238" r="196" fill="#ffffff" opacity=".64"/>
+  <ellipse cx="360" cy="415" rx="208" ry="17" fill="#20344a" opacity=".08"/>
+  <path d="M337 130h47v146h-47z" fill="#8197ad"/><path d="m342 265-96 147m119-147v147m14-147 94 147" stroke="#405971" stroke-width="16" stroke-linecap="round"/><path d="M316 119h89v30h-89z" fill="#405971"/><path d="M345 82h31v40h-31" fill="#6c85a0"/><path d="m375 105 83 30" stroke="#405971" stroke-width="12" stroke-linecap="round"/><path d="m308 321 57 33 53-33" fill="none" stroke="#8fa7ba" stroke-width="10"/><path d="M236 415h23m94 0h23m84 0h23" stroke="#273f57" stroke-width="13" stroke-linecap="round"/>
+</svg>
