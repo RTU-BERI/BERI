@@ -12,6 +12,8 @@ from apps.reservations.models import Reservation, ReservationItemAssignment
 from apps.reservations.services import ReservationConflict, _set_item_status, is_reservation_active
 from .models import Rental
 from .services import _database_conflict, _existing_inspection, _locked_booking, _source
+from apps.notifications.models import Notification
+from apps.notifications.services import create_notification
 
 ISSUE_PERMISSIONS = (
     "rentals.add_rental", "reservations.change_reservation",
@@ -104,6 +106,15 @@ def start_rental(*, actor_account_id, reservation_id, expected_assignment_id):
             assignment.released_at = now
             models.Model.save(assignment, update_fields=("released_at",))
             _set_item_status(item, ProductItem.Status.RENTED, now)
+            create_notification(
+                account_id=customer.pk,
+                notification_type=Notification.Type.RENTAL_ISSUED,
+                title="Rental issued",
+                message="Your rental has been successfully issued.",
+                event_key=f"rental:{rental.pk}:issued",
+                related_object_type="rental",
+                related_object_id=rental.pk,
+            )
             return rental, True
     except (OperationalError, IntegrityError) as error:
         # Конфликт разбирается после отката всей транзакции, а не после частичной выдачи.
