@@ -13,6 +13,8 @@ from apps.reservations.models import Reservation, ReservationItemAssignment
 from apps.reservations.services import ReservationConflict, _set_item_status
 from .models import Inspection, Rental
 from .pricing import calculate_rental_cost
+from apps.notifications.models import Notification
+from apps.notifications.services import create_notification
 from .services import (
     INSPECT_PERMISSIONS,
     _database_conflict,
@@ -139,6 +141,15 @@ def complete_return(
             item_status = returned_item_status(inspection)
             reason = "return_inspection_failed" if item_status == ProductItem.Status.UNAVAILABLE else None
             _set_item_status(item, item_status, ended_at, reason=reason)
+            create_notification(
+                account_id=reservation.customer_account_id,
+                notification_type=Notification.Type.RENTAL_RETURNED,
+                title="Rental returned",
+                message="Your rental has been successfully returned.",
+                event_key=f"rental:{rental.pk}:returned",
+                related_object_type="rental",
+                related_object_id=rental.pk,
+            )
             return rental, inspection, True
     except (OperationalError, IntegrityError) as error:
         _database_conflict(error)
