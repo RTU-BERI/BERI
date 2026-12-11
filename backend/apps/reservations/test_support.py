@@ -10,12 +10,13 @@ from datetime import timedelta
 from itertools import count
 
 from django.contrib.auth import get_user_model
-from django.db import connection, transaction
+from django.db import connection, models, transaction
 from django.utils import timezone
 
 from apps.accounts.models import Employee
 from apps.catalog.models import Product, ProductCategory
 from apps.inventory.services import create_item
+from apps.payments.models import PaymentMethod
 from apps.pickup_points.models import PickupPoint
 
 from .models import Reservation
@@ -54,6 +55,19 @@ class FixtureMixin:
             phone=f"+1555{next(_numbers):09d}", password=None,
             account_type=account_type, status="test_account", is_active=is_active,
         )
+
+    def make_payment_method(self, customer, **overrides):
+        values = {
+            "customer_account": customer,
+            "external_id": f"synthetic-booking-method-{uuid.uuid4()}",
+            "is_default": True,
+            "status": PaymentMethod.Status.ACTIVE,
+            "verification_status": PaymentMethod.VerificationStatus.CONFIRMED,
+            "created_at": timezone.now(),
+        }
+        method = PaymentMethod(**(values | overrides))
+        models.Model.save(method, force_insert=True)
+        return method
 
     def make_point(self):
         number = next(_numbers)

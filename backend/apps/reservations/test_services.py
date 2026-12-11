@@ -23,6 +23,11 @@ from .test_support import FixtureMixin
 
 
 class BookingFixtures(FixtureMixin):
+    def setUp(self):
+        super().setUp()
+        self.make_payment_method(self.customer)
+        self.make_payment_method(self.other_customer)
+
     def booking_args(self, **overrides):
         return {
             "customer_account_id": self.customer.pk,

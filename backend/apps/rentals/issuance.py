@@ -7,7 +7,7 @@ from apps.accounts.access import require_physical_access
 from apps.accounts.models import Account
 from apps.catalog.models import ProductTariff
 from apps.inventory.models import ProductItem
-from apps.payments.models import Debt, PaymentMethod
+from apps.payments.services import has_open_debt, lock_default_payment_method
 from apps.reservations.models import Reservation, ReservationItemAssignment
 from apps.reservations.services import ReservationConflict, _set_item_status, is_reservation_active
 from .models import Rental
@@ -62,16 +62,12 @@ def start_rental(*, actor_account_id, reservation_id, expected_assignment_id):
             if reservation.customer_account_id != customer.pk:
                 raise ReservationConflict("Клиент брони изменился. Обновите данные.")
 
-            method = PaymentMethod.objects.select_for_update(no_key=True).filter(
-                customer_account=customer, is_default=True, status=PaymentMethod.Status.ACTIVE,
-                verification_status=PaymentMethod.VerificationStatus.CONFIRMED,
-            ).first()
-            if method is None:
-                raise ReservationConflict("Нет допустимого платежного средства по умолчанию.")
             try:
-                method.full_clean()
+                method = lock_default_payment_method(customer.pk)
             except ValidationError as error:
                 raise ReservationConflict("Платежное средство не прошло проверку данных.") from error
+            if method is None:
+                raise ReservationConflict("Нет допустимого платежного средства по умолчанию.")
 
             lookup_time = timezone.now()
             tariff = ProductTariff.objects.select_for_update(no_key=True).filter(
@@ -89,8 +85,7 @@ def start_rental(*, actor_account_id, reservation_id, expected_assignment_id):
             if (inspection is None or not inspection.condition_ok or not inspection.completeness_ok
                     or inspection.problems.exists()):
                 raise ReservationConflict("Нужен положительный осмотр текущего назначения.")
-            # Customer lock также должен использоваться будущими сервисами изменения долгов/default.
-            if Debt.objects.filter(rental__reservation__customer_account=customer, status=Debt.Status.OPEN).exists():
+            if has_open_debt(customer.pk):
                 raise ReservationConflict("У клиента есть открытая задолженность.")
 
             # Фиксируем ставку и одно время события; окончание и стоимость здесь не определяются.

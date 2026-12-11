@@ -493,6 +493,13 @@ Create JSON is exactly `product_id` (positive integer), `pickup_point_id`
 item. One operation retains its UUID for network/5xx/invalid-response retries;
 only an explicitly new operation gets a new UUID.
 
+A new booking requires an active, confirmed default payment method owned by the
+customer and no open debt. A conflict with either requirement returns HTTP 409
+with `{"error":{"code":"…","message":"…"}}`. The code is `open_debt` if the
+customer has an open debt or `payment_method_required` if the payment method
+is missing or ineligible. A matching retry returns the saved booking even if
+the customer's eligibility has changed.
+
 Response fields: `id` (UUID), `product_id`, `pickup_point_id`,
 `assigned_product_item_id` (integer or null), `status`, `created_at`,
 `expires_at`, `cancelled_at`, `completed_at`. The last two timestamps may be
@@ -505,11 +512,9 @@ creates a 60-minute hold. Retry returns the original record's current status
 and deadline; it may already be completed. GET availability never guarantees
 POST success. GET reservations does not run the expiry command.
 
-The merged reservation API uses DRF `detail` or field-error JSON, unlike auth's
-`error.code/message/fields`. The shared client supports both without changing
-auth's codes. Do not infer a no-stock conflict from HTTP 409 alone. Until stable
-codes are agreed, the Frontend recognizes only the two exact checked service
-messages about no free items / an item assigned to another reservation; UUID,
+Other reservation errors use DRF `detail` or field-error JSON. The shared client
+supports both response formats. The frontend recognizes two exact messages about
+no free items or an item already assigned to another reservation. UUID,
 expiry and other conflicts retain their own message. Session 403 requires a
 fresh `auth/me` check; it is not automatically logout. Another customer's
 reservation is outside the cancel queryset and returns 404.
@@ -520,8 +525,7 @@ an approximate server clock; otherwise the UI explicitly labels device time.
 Countdown never writes status and requests server state once on reaching zero.
 
 Remaining acceptance checks: real session/CSRF behavior, concurrent booking,
-UUID retries, ownership, server expiry and regular expiry scheduling. Stable
-error codes remain a contract improvement to agree with the Backend team.
+UUID retries, ownership, server expiry and regular expiry scheduling.
 Actual test results and live limitations: [S2-P3 report](s2-p3-report.md).
 
 

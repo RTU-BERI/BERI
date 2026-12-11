@@ -38,6 +38,8 @@ class InspectionFixtures(FixtureMixin):
         self.actor = self.employee.account
         names = {name.split('.')[1] for name in REPLACE_PERMISSIONS} | {'view_inspection'}
         self.actor.user_permissions.add(*Permission.objects.filter(codename__in=names))
+        self.method = self.make_payment_method(self.customer)
+        self.other_method = self.make_payment_method(self.other_customer)
         self.booking = create_reservation(customer_account_id=self.customer.pk, product_id=self.product.pk, pickup_point_id=self.point.pk, request_id=uuid4())
         self.assignment = self.booking.assignments.get()
         self.component = ProductComponent.objects.create(product=self.product, name='Case', quantity=2)

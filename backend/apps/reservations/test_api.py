@@ -3,9 +3,13 @@ import uuid
 
 from django.contrib.auth.models import Permission
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.test import APIClient
 
-from .models import Reservation
+from apps.inventory.models import ProductItem
+from apps.payments.models import PaymentMethod
+
+from .models import Reservation, ReservationItemAssignment
 from .test_support import FixtureMixin
 
 
@@ -16,6 +20,7 @@ class ReservationAPITests(FixtureMixin, TestCase):
         self.client_api.force_authenticate(user=self.customer)
 
     def test_customer_can_create_reservation(self):
+        self.make_payment_method(self.customer)
         request_id = uuid.uuid4()
 
         response = self.client_api.post(
@@ -35,6 +40,7 @@ class ReservationAPITests(FixtureMixin, TestCase):
         self.assertEqual(response.data["status"], "active")
 
     def test_repeated_request_does_not_create_duplicate(self):
+        self.make_payment_method(self.customer)
         request_id = uuid.uuid4()
         payload = {
             "product_id": self.product.pk,
@@ -55,6 +61,40 @@ class ReservationAPITests(FixtureMixin, TestCase):
         self.assertEqual(
             Reservation.objects.filter(pk=request_id).count(), 1
         )
+
+    def test_booking_requires_a_valid_default_payment_method_of_the_customer(self):
+        self.make_payment_method(self.other_customer)
+        inactive_at = timezone.now()
+        for attributes in (
+            {"is_default": False},
+            {"is_default": False, "verification_status": PaymentMethod.VerificationStatus.PENDING},
+            {
+                "is_default": False,
+                "status": PaymentMethod.Status.INACTIVE,
+                "created_at": inactive_at,
+                "deactivated_at": inactive_at,
+            },
+        ):
+            self.make_payment_method(self.customer, **attributes)
+        payload = {
+            "product_id": self.product.pk,
+            "pickup_point_id": self.point.pk,
+            "request_id": str(uuid.uuid4()),
+        }
+
+        response = self.client_api.post("/api/reservations/", payload, format="json")
+
+        self.assertEqual(response.status_code, 409, response.data)
+        self.assertEqual(response.data["error"]["code"], "payment_method_required")
+        self.assertFalse(Reservation.objects.exists())
+        self.assertFalse(ReservationItemAssignment.objects.exists())
+        self.item.refresh_from_db()
+        self.assertEqual(self.item.status, ProductItem.Status.AVAILABLE)
+
+        self.make_payment_method(self.customer)
+        response = self.client_api.post("/api/reservations/", payload, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["id"], payload["request_id"])
 
     def test_customer_sees_only_own_reservations(self):
         own_reservation = self.make_reservation(customer=self.customer)
