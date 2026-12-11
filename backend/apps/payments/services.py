@@ -23,6 +23,30 @@ class PaymentServiceError(ValueError):
     """Raised when a payment attempt cannot be processed safely."""
 
 
+def has_open_debt(customer_id):
+    return Debt.objects.filter(
+        rental__reservation__customer_account_id=customer_id,
+        status=Debt.Status.OPEN,
+    ).exists()
+
+
+def lock_default_payment_method(customer_id):
+    """Return a validated default method while the caller holds the account lock."""
+    method = (
+        PaymentMethod.objects.select_for_update(no_key=True)
+        .filter(
+            customer_account_id=customer_id,
+            is_default=True,
+            status=PaymentMethod.Status.ACTIVE,
+            verification_status=PaymentMethod.VerificationStatus.CONFIRMED,
+        )
+        .first()
+    )
+    if method is not None:
+        method.full_clean()
+    return method
+
+
 def _validate_idempotency_key(value):
     if (
         not isinstance(value, str)

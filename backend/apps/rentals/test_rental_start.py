@@ -30,7 +30,6 @@ class RentalStartFixtures(InspectionFixtures):
     def setUp(self):
         super().setUp()
         self.grant(self.actor)
-        self.method = self.make_payment_method(self.customer)
         self.tariff = ProductTariff.objects.create(product=self.product,
             hourly_rate=Decimal("125.50"), valid_from=timezone.now() - timedelta(days=1))
         self.inspection = record_pre_issue(**self.healthy())[0]
@@ -40,12 +39,6 @@ class RentalStartFixtures(InspectionFixtures):
         for name in ISSUE_PERMISSIONS:
             app, code = name.split(".")
             actor.user_permissions.add(Permission.objects.get(content_type__app_label=app, codename=code))
-
-    # Создаёт только тестовую запись через уже существующий SQL-helper фикстур.
-    def make_payment_method(self, customer):
-        return raw_insert(PaymentMethod, id=uuid4(), customer_account=customer,
-            external_id=f"opaque-fixture-{uuid4()}", is_default=True, status="active",
-            verification_status="confirmed", created_at=timezone.now())
 
     # Вызывает сервис с исходным назначением, позволяя проверить устаревший запрос.
     def start(self, **changes):
@@ -170,7 +163,8 @@ class RentalStartServiceTests(RentalStartFixtures, TestCase):
 
     # Проверяется модель средства, а не соглашение о префиксе его идентификатора.
     def test_payment_admission_uses_owner_flags_and_model_validation(self):
-        cases = [dict(is_default=False), dict(customer_account_id=self.other_customer.pk),
+        customer_without_default = self.make_customer()
+        cases = [dict(is_default=False), dict(customer_account_id=customer_without_default.pk),
                  dict(is_default=False, verification_status="pending"),
                  dict(is_default=False, verification_status="failed"),
                  dict(is_default=False, status="inactive", deactivated_at=timezone.now()),
@@ -189,7 +183,7 @@ class RentalStartServiceTests(RentalStartFixtures, TestCase):
         for customer in (self.other_customer, self.customer):
             item = self.make_item()
             booking = self.make_reservation(customer=customer, item=item)
-            method = self.method if customer.pk == self.customer.pk else self.make_payment_method(customer)
+            method = self.method if customer.pk == self.customer.pk else self.other_method
             prior = HistoryFixtures.make_rental(self, reservation=booking, method=method, status="completed")
             debts.append(raw_insert(Debt, id=uuid4(), rental=prior, amount=Decimal("10.00"),
                                    status="open", created_at=timezone.now()))

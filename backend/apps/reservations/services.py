@@ -10,6 +10,7 @@ from django.utils import timezone
 from apps.accounts.models import Account
 from apps.catalog.models import Product
 from apps.inventory.models import ProductItem
+from apps.payments.services import has_open_debt, lock_default_payment_method
 from apps.pickup_points.models import PickupPoint
 from apps.rentals.models import Rental
 
@@ -20,7 +21,35 @@ MAX_BIGINT_ID = (1 << 63) - 1
 
 
 class ReservationConflict(Exception):
-    """The requested stock is unavailable or the request ID is already in use."""
+    """The reservation request conflicts with persisted state."""
+
+
+class ReservationEligibilityError(ReservationConflict):
+    """The customer's financial state prevents a new booking."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+def _check_booking_eligibility(customer_id: UUID):
+    if has_open_debt(customer_id):
+        raise ReservationEligibilityError(
+            "open_debt",
+            "Чтобы забронировать товар, погасите задолженность.",
+        )
+
+    payment_method_required = (
+        "Для бронирования требуется активное подтверждённое платёжное средство по умолчанию."
+    )
+    try:
+        method = lock_default_payment_method(customer_id)
+    except ValidationError as error:
+        raise ReservationEligibilityError(
+            "payment_method_required", payment_method_required
+        ) from error
+    if method is None:
+        raise ReservationEligibilityError("payment_method_required", payment_method_required)
 
 
 def _validate_target(model, pk, field):
@@ -103,6 +132,9 @@ def create_reservation(
                 ):
                     return existing
                 raise ReservationConflict("UUID запроса уже использован.")
+
+            # Debt changes and payment-method setup use the same account lock.
+            _check_booking_eligibility(account.pk)
 
             open_assignments = ReservationItemAssignment.objects.filter(
                 product_item_id=models.OuterRef("pk"),
