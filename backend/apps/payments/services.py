@@ -17,7 +17,8 @@ from apps.accounts.models import Account
 from apps.payments.models import Debt, Payment, PaymentMethod
 from apps.payments.privacy import private_queries
 from apps.rentals.models import Rental
-
+from apps.notifications.models import Notification
+from apps.notifications.services import create_notification
 
 class PaymentServiceError(ValueError):
     """Raised when a payment attempt cannot be processed safely."""
@@ -140,6 +141,16 @@ def _sync_debt(rental, payment, now):
                     status=Debt.Status.OPEN, created_at=now)
         debt.full_clean()
         models.Model.save(debt, force_insert=True)
+
+        create_notification(
+            account_id=rental.reservation.customer_account_id,
+            notification_type=Notification.Type.DEBT_CREATED,
+            title="Debt created",
+            message="An outstanding debt has been created for your rental.",
+            event_key=f"debt:{debt.pk}:created",
+            related_object_type="debt",
+            related_object_id=debt.pk,
+        )
     return debt
 
 
@@ -261,6 +272,28 @@ def record_payment_result(*, payment_id, result):
             payment.full_clean()
             _persist_payment_update(payment, **updates)
             _sync_debt(rental, payment, now)
+
+            if result.status == Payment.Status.SUCCEEDED:
+                create_notification(
+                    account_id=rental.reservation.customer_account_id,
+                    notification_type=Notification.Type.PAYMENT_SUCCEEDED,
+                    title="Payment successful",
+                    message="Your rental payment has been successfully processed.",
+                    event_key=f"payment:{payment.pk}:result",
+                    related_object_type="payment",
+                    related_object_id=payment.pk,
+                )
+            elif result.status == Payment.Status.FAILED:
+                create_notification(
+                    account_id=rental.reservation.customer_account_id,
+                    notification_type=Notification.Type.PAYMENT_FAILED,
+                    title="Payment failed",
+                    message="Your rental payment could not be processed.",
+                    event_key=f"payment:{payment.pk}:result",
+                    related_object_type="payment",
+                    related_object_id=payment.pk,
+                )
+
             return payment
     except (IntegrityError, ValidationError) as exc:
         raise PaymentServiceError("Financial result conflicts with saved history.") from exc

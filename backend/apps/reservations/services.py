@@ -12,6 +12,8 @@ from apps.catalog.models import Product
 from apps.inventory.models import ProductItem
 from apps.pickup_points.models import PickupPoint
 from apps.rentals.models import Rental
+from apps.notifications.models import Notification
+from apps.notifications.services import create_notification
 
 from .models import Reservation, ReservationItemAssignment
 
@@ -146,6 +148,16 @@ def create_reservation(
             models.Model.save(reservation, force_insert=True)
             models.Model.save(assignment, force_insert=True)
             _set_item_status(item, ProductItem.Status.RESERVED, now)
+
+            create_notification(
+                account_id=account.pk,
+                notification_type=Notification.Type.RESERVATION_CONFIRMED,
+                title="Reservation confirmed",
+                message="Your reservation has been successfully created.",
+                event_key=f"reservation:{reservation.pk}:confirmed",
+                related_object_type="reservation",
+                related_object_id=reservation.pk,
+            )
             return reservation
     except IntegrityError as error:
         constraint = getattr(
@@ -228,6 +240,15 @@ def expire_reservation(reservation_id: UUID) -> bool:
     reservation.status = Reservation.Status.EXPIRED
     reservation.completed_at = now
     models.Model.save(reservation, update_fields=("status", "completed_at"))
+    create_notification(
+    account_id=reservation.customer_account_id,
+    notification_type=Notification.Type.RESERVATION_EXPIRED,
+    title="Reservation expired",
+    message="Your reservation period has expired.",
+    event_key=f"reservation:{reservation.pk}:expired",
+    related_object_type="reservation",
+    related_object_id=reservation.pk,
+)
     # A damaged item stays unavailable even after its assignment is closed.
     if item.status == ProductItem.Status.RESERVED:
         _set_item_status(item, ProductItem.Status.AVAILABLE, now)

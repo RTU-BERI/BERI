@@ -79,6 +79,7 @@ INSTALLED_APPS = [
     "apps.reservations.apps.ReservationsConfig",
     "apps.rentals.apps.RentalsConfig",
     "apps.payments.apps.PaymentsConfig",
+    "apps.notifications.apps.NotificationsConfig",
 ]
 
 AUTH_USER_MODEL = 'accounts.Account'
