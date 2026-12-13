@@ -334,3 +334,78 @@ def settle_debt(*, customer_account_id, debt_id, idempotency_key):
         rental_id=rental_id, idempotency_key=idempotency_key,
         customer_account_id=customer_account_id, debt_id=debt_id,
     )
+
+
+def initial_payment(rental_id):
+    """One initial operation; callers/recovery may retry preparation, never a charge."""
+    import logging
+    try:
+        rental = Rental.objects.get(pk=rental_id)
+        if rental.status != Rental.Status.COMPLETED or rental.final_amount <= 0:
+            return
+        # Existing history (including failed or unknown) must not be charged again.
+        existing = Payment.objects.filter(rental_id=rental_id).first()
+        if existing is not None:
+            return existing
+        return create_payment_attempt(rental_id=rental_id,
+                               idempotency_key=f"rental:{rental_id}:initial")
+    except Exception:
+        # Return is committed. No adapter payload/token or traceback in this log.
+        logging.getLogger(__name__).warning("Initial rental payment requires review: %s", rental_id)
+
+
+def _new_test_method(customer, *, is_default):
+    from django.conf import settings
+    if not settings.DEBUG:
+        raise PermissionDenied("Тестовые средства недоступны.")
+    method = PaymentMethod(customer_account=customer, external_id=f"test-{uuid.uuid4()}",
+        is_default=is_default, status=PaymentMethod.Status.ACTIVE,
+        verification_status=PaymentMethod.VerificationStatus.CONFIRMED, created_at=timezone.now())
+    with private_queries("default"):
+        method.full_clean()
+        models.Model.save(method, force_insert=True)
+    return method
+
+
+def manage_payment_method(*, customer_account_id, action, method_id=None):
+    """Serialize method writes with issuance/billing using Account -> Method locks."""
+    from django.conf import settings
+    with transaction.atomic(), private_queries("default"):
+        customer = Account.objects.select_for_update(no_key=True).filter(
+            pk=customer_account_id, is_active=True, account_type=Account.AccountType.CUSTOMER,
+        ).first()
+        if customer is None:
+            raise PermissionDenied("Нужен активный клиент.")
+        if action == "create":
+            if not (settings.DEBUG and settings.BERI_LOCAL_BIND_CONFIRMED
+                    and settings.PAYMENT_ADAPTER == "test"):
+                raise PermissionDenied("Создание доступно только в локальном sandbox.")
+            return _new_test_method(customer, is_default=False)
+        if action not in {"default", "deactivate"}:
+            raise PaymentServiceError("Unknown payment-method operation.")
+        methods = list(PaymentMethod.objects.select_for_update().filter(
+            customer_account=customer).order_by("pk"))
+        method = next((m for m in methods if m.pk == method_id), None)
+        if method is None:
+            raise PermissionDenied("Средство не найдено.")
+        if action == "default":
+            if method.status != "active" or method.verification_status != "confirmed":
+                raise PaymentServiceError("Нельзя назначить это средство основным.")
+            for previous in methods:
+                if previous.is_default and previous.pk != method.pk:
+                    previous.is_default = False
+                    models.Model.save(previous, update_fields=("is_default",))
+            method.is_default = True
+        elif method.status == "inactive":
+            return method
+        else:
+            rentals = Rental.objects.filter(payment_method=method)
+            unpaid = rentals.filter(status=Rental.Status.COMPLETED, final_amount__gt=0).exclude(
+                payments__status=Payment.Status.SUCCEEDED)
+            if (rentals.filter(status=Rental.Status.ACTIVE).exists() or unpaid.exists()
+                    or rentals.filter(debt__status=Debt.Status.OPEN).exists()):
+                raise PaymentServiceError("Средство необходимо для оплаты аренды или долга.")
+            method.status, method.deactivated_at, method.is_default = "inactive", timezone.now(), False
+        method.full_clean()
+        models.Model.save(method, update_fields=("is_default", "status", "deactivated_at"))
+        return method

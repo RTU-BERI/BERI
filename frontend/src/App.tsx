@@ -1,3 +1,4 @@
+import {PaymentMethodsPage} from './features/payment-methods/PaymentMethodsPage';
 import {EmployeePage} from './features/employee/EmployeePage';
 import {Link, Navigate, NavLink, Outlet, Route, Routes} from 'react-router-dom';
 import {LoginPage} from './features/auth/LoginPage';
@@ -62,6 +63,7 @@ useEffect(() => {
     <nav aria-label="Основная навигация"><NavLink to="/catalog">Каталог</NavLink>{auth.authenticated && auth.user?.account_type === 'customer' && <>
   <NavLink to="/my-reservations">Мои бронирования</NavLink>
   <NavLink to="/my-rentals">Мои аренды</NavLink>
+  <NavLink to="/payment-methods">Способы оплаты</NavLink>
   <NavLink to="/notifications">
     Уведомления
     {unreadCount > 0 && (
@@ -79,6 +81,7 @@ useEffect(() => {
       <Route path="/catalog" element={<CatalogPage/>}/>
       <Route path="/products/:id" element={<ProductPage/>}/>
       <Route path="/my-reservations" element={<MyReservationsPage/>}/>
+      <Route path="/payment-methods" element={<PaymentMethodsPage/>}/>
       <Route path="/my-rentals" element={<MyRentalsPage/>}/>
       <Route path="/notifications" element={<NotificationsPage/>}/>
       <Route element={<AuthLayout/>}><Route path="/login" element={<LoginPage/>}/><Route path="/register" element={<RegisterPage/>}/></Route>

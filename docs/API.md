@@ -1,6 +1,6 @@
 # BERI API — current public contracts
 
-Updated 2026-12-01 against develop `e4093ed708d0b552ea1add65bb6ccc95821d3372` (merged through PR #26). S3-P6 adds two separately approved customer rental GETs and consumes the existing debt/settlement API. Models, migrations and financial services are unchanged. Earlier contracts and dated results remain below.
+Historical S3-P6 snapshot, 2026-12-01 against develop `e4093ed708d0b552ea1add65bb6ccc95821d3372` (merged through PR #26). S3-P6 adds two separately approved customer rental GETs and consumes the existing debt/settlement API. Models, migrations and financial services are unchanged. Earlier contracts and dated results remain below.
 
 | Method | Path | Current contract |
 |---|---|---|
@@ -730,3 +730,38 @@ or local price arithmetic is involved. Audit/approval boundary:
 
 Fresh mocked/live evidence, commands and remaining acceptance checks:
 [S3-P6 report](s3-p6-report.md).
+
+## S4 payment methods
+
+База: develop ab4fdff, 14.12.2026. Все маршруты требуют актуального активного customer,
+сессионной авторизации и CSRF для POST. Идентификаторы UUID. Чужие средства возвращают
+404, неверная роль/деактивированный клиент — отказ. GET показывает только свои записи.
+
+| Метод | Путь | Результат |
+|---|---|---|
+| GET | `/api/payment-methods/` | Массив своих средств, включая отключённые |
+| POST | `/api/payment-methods/` | `{}` → 201, новое active/confirmed средство, is_default=false |
+| POST | `/api/payment-methods/{id}/default/` | `{}` → 200, атомарная смена основного |
+| POST | `/api/payment-methods/{id}/deactivate/` | `{}` → 200, одностороннее отключение; повтор no-op |
+
+Поля ответа: id, brand, last4, is_default, status, verification_status, created_at.
+`external_id`, токены, реквизиты и данные владельца не выдаются. Дополнительные поля
+в POST, включая is_default/status/external_id/verification_status/карточные данные,
+отклоняются с 400, ничего не сохраняется. DELETE/PATCH/PUT не предоставляются.
+Создание подтверждённой фикстуры требует DEBUG + PAYMENT_ADAPTER=test + подтверждённого
+локального bind (run_local_demo); иначе 403. История других средств не меняется.
+Default допустим только для active+confirmed. При конфликте default/отключения — 409.
+Деактивация блокируется при active Rental, open Debt либо положительном завершённом
+Rental без succeeded Payment на этом средстве. Исторические FK и платежи сохраняются.
+
+### S4 return billing
+
+Контракт Employee return не меняется. При новом возврате после коммита вызывается
+существующий платёжный сервис; используется сохранённый Rental.payment_method и final_amount.
+Ключ первоначальной попытки: `rental:<UUID>:initial`, отдельно от пользовательских ключей
+погашения. Повтор возврата не планирует оплату заново, конкурентные попытки сериализованы.
+Succeeded/failed/pending отображаются через существующий API `/my-rentals` и Debt.
+Неизвестный результат оставляет pending, не считается failed и не вызывает retry списания.
+Положительный возврат без Payment восстанавливает операторская команда
+`process_initial_payments`. Нулевая сумма не создаёт Payment/Debt. Ошибка оплаты не
+откатывает возврат; HTTP успех возврата сам по себе не означает успешной оплаты.

@@ -1,12 +1,12 @@
 """Подготовка учебных данных; не подтверждение настоящей карты."""
-from uuid import UUID, uuid4
+from uuid import UUID
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
-from django.db import IntegrityError, models, transaction
-from django.utils import timezone
+from django.db import IntegrityError, transaction
 from apps.accounts.models import Account
 from apps.payments.models import PaymentMethod
+from apps.payments.services import _new_test_method
 from apps.payments.privacy import private_queries
 
 
@@ -33,11 +33,7 @@ class Command(BaseCommand):
                 if method is not None:
                     self.stdout.write(f"Default уже существует, изменений нет: {method.pk}")
                     return
-                method = PaymentMethod(customer_account=customer, external_id=f"test-{uuid4()}",
-                    is_default=True, status=PaymentMethod.Status.ACTIVE,
-                    verification_status=PaymentMethod.VerificationStatus.CONFIRMED, created_at=timezone.now())
-                method.full_clean()
-                models.Model.save(method, force_insert=True)
+                method = _new_test_method(customer, is_default=True)
         except (ValidationError, IntegrityError) as error:
             raise CommandError("Не удалось создать учебное средство; данные не изменены.") from error
         self.stdout.write(self.style.SUCCESS(f"Учебное платежное средство: {method.pk}"))
