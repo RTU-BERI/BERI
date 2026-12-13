@@ -21,7 +21,7 @@ function CreationForm({product, point, onCreated, onLock, accountId}: Props & {a
   const [result, setResult] = useState<ReservationResult | undefined>(() => operation?.result);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{message: string; openDebt: boolean} | null>(null);
   const [checkError, setCheckError] = useState<string | null>(null);
   const pending = useRef(false);
   const generation = useRef(0);
@@ -68,7 +68,10 @@ function CreationForm({product, point, onCreated, onLock, accountId}: Props & {a
       setResult(next); setConfirming(false); onCreated();
     } catch (e) {
       if (generation.current !== current) return;
-      setError(reservationError(e));
+      setError({
+        message: reservationError(e),
+        openDebt: e instanceof ApiError && e.status === 409 && e.code === 'open_debt',
+      });
       // A rejected HTTP operation is known not to have succeeded. Network/5xx/
       // malformed successful responses stay unresolved and retain their UUID.
       if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
@@ -97,7 +100,10 @@ function CreationForm({product, point, onCreated, onLock, accountId}: Props & {a
   return <>
     {!point && <p className="reservation-muted">Выберите пункт выдачи для бронирования.</p>}
     {!product.tariff && <p className="reservation-muted">Бронирование недоступно: действующий тариф не указан.</p>}
-    {error && <div className="feedback error" role="alert">{error}</div>}
+    {error && <div className="feedback error" role="alert">
+      {error.message}
+      {error.openDebt && <> <Link to="/my-rentals">Мои аренды</Link></>}
+    </div>}
     {operation && !result && <p className="feedback">Результат операции пока неизвестен. Повтор использует тот же идентификатор и не создаст дубликат.</p>}
     {confirming || operation ? <div className="reservation-confirmation">
       <h3>Подтвердите бронирование</h3>

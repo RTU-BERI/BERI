@@ -21,6 +21,7 @@ from apps.accounts.models import Account
 from apps.reservations.models import Reservation
 from apps.reservations.services import (
     ReservationConflict,
+    ReservationEligibilityError,
     cancel_reservation,
     create_reservation,
 )
@@ -67,6 +68,11 @@ class ReservationListCreateAPIView(APIView):
             reservation = create_reservation(
                 customer_account_id=account.pk,
                 **serializer.validated_data,
+            )
+        except ReservationEligibilityError as error:
+            return Response(
+                {"error": {"code": error.code, "message": str(error)}},
+                status=status.HTTP_409_CONFLICT,
             )
         except ReservationConflict as error:
             raise ReservationConflictAPI(str(error)) from error

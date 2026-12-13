@@ -75,6 +75,26 @@ for (const [detail, expected] of [
   await expect(page.getByRole('heading', {name: 'Товар забронирован'})).toHaveCount(0);
 });
 
+for (const {code, message} of [
+  {code: 'open_debt', message: 'Чтобы забронировать товар, погасите задолженность.'},
+  {code: 'payment_method_required', message: 'Для бронирования требуется активное подтверждённое платёжное средство по умолчанию.'},
+]) test(`mocked: booking eligibility error ${code}`, async ({page}) => {
+  await mockReservations(page);
+  await page.route('**/api/reservations/', route => route.fulfill({status: 409, json: {error: {code, message}}}));
+  await openConfirmation(page);
+  await page.getByRole('button', {name: 'Подтвердить бронирование'}).click();
+
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText(message);
+  const rentals = alert.getByRole('link', {name: 'Мои аренды'});
+  if (code === 'open_debt') {
+    await expect(rentals).toHaveAttribute('href', '/my-rentals');
+  } else {
+    await expect(rentals).toHaveCount(0);
+  }
+  await expect(page.getByRole('heading', {name: 'Товар забронирован'})).toHaveCount(0);
+});
+
 for (const failure of ['network', 'server', 'malformed']) test(`mocked: ${failure} retry retains UUID, blocks duplicates and new operation gets new UUID`, async ({page}) => {
   await mockReservations(page);
   const ids: string[] = [];

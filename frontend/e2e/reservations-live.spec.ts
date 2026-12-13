@@ -9,7 +9,7 @@ test('live reservations: session, CSRF, create, same-UUID retry, own history and
   expect(process.env.BERI_LIVE_ISOLATED, 'Explicitly confirm your own isolated PostgreSQL environment').toBe('1');
   const phone = process.env.BERI_RESERVATIONS_PHONE;
   const password = process.env.BERI_RESERVATIONS_PASSWORD;
-  expect(phone, 'Provide a synthetic customer in your isolated DB').toBeTruthy();
+  expect(phone, 'Provide a synthetic customer with a confirmed default payment method in your isolated DB').toBeTruthy();
   expect(password, 'Provide the test password via environment, never in Git').toBeTruthy();
   const listResponse = await context.request.get('/api/products/');
   expect(listResponse.status()).toBe(200);

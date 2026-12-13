@@ -217,7 +217,8 @@ Frontend и фоновый scheduler этим пулом не добавляют
 Выдача работает в обычном Backend с корректной PaymentMethod клиента:
 default/active/confirmed и существующие ограничения модели. Она не создаёт средства,
 не проверяет их префиксы и не подтверждает карту у банка. Для подготовки учебных
-данных в своей локальной БД, из backend с активным virtualenv:
+данных в своей локальной БД, из backend с активным virtualenv, выполните
+команду для клиента до создания брони:
 
 ```powershell
 python manage.py create_test_payment_method CLIENT_UUID

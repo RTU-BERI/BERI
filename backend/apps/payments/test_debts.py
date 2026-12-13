@@ -399,9 +399,9 @@ class DebtRentalIntegrationTests(ReturnFixtures, TestCase):
 
     def test_open_debt_blocks_new_issue_and_full_settlement_removes_gate(self):
         returned, _, _ = self.finish()
-        debt = self.create_failed_debt(returned, 'return-failed')
         booking = create_reservation(customer_account_id=self.customer.pk,
             product_id=self.product.pk, pickup_point_id=self.point.pk, request_id=uuid4())
+        debt = self.create_failed_debt(returned, 'return-failed')
         assignment = booking.assignments.get()
         record_pre_issue(actor_account_id=self.actor.pk, reservation_id=booking.pk,
             expected_assignment_id=assignment.pk, condition_ok=True, completeness_ok=True)
@@ -415,6 +415,36 @@ class DebtRentalIntegrationTests(ReturnFixtures, TestCase):
         self.assertEqual(rental.status, 'active')
         self.customer.refresh_from_db()
         self.assertTrue(self.customer.is_active)
+
+    def test_open_debt_blocks_new_booking_until_settled_and_preserves_retry(self):
+        returned, _, _ = self.finish()
+        client = APIClient()
+        client.force_authenticate(user=self.customer)
+        payload = {
+            "product_id": self.product.pk,
+            "pickup_point_id": self.point.pk,
+            "request_id": str(self.booking.pk),
+        }
+        debt = self.create_failed_debt(returned, "failed-before-booking")
+
+        replay = client.post("/api/reservations/", payload, format="json")
+        self.assertEqual(replay.status_code, 201, replay.data)
+        self.assertEqual(replay.data["id"], str(self.booking.pk))
+        self.assertEqual(replay.data["status"], "fulfilled")
+
+        payload["request_id"] = str(uuid4())
+        before = self.snapshot()
+        blocked = client.post("/api/reservations/", payload, format="json")
+        self.assertEqual(blocked.status_code, 409, blocked.data)
+        self.assertEqual(blocked.data["error"]["code"], "open_debt")
+        self.assertEqual(self.snapshot(), before)
+
+        with override_settings(DEBUG=True, PAYMENT_ADAPTER="test", PAYMENT_TEST_SCENARIO="succeeded"):
+            settle_debt(customer_account_id=self.customer.pk, debt_id=debt.pk, idempotency_key="settle-before-booking")
+
+        created = client.post("/api/reservations/", payload, format="json")
+        self.assertEqual(created.status_code, 201, created.data)
+        self.assertEqual(created.data["id"], payload["request_id"])
 
     def test_prior_open_debt_does_not_block_return_of_already_active_rental(self):
         item = self.make_item()
