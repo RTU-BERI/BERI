@@ -152,7 +152,8 @@ class DebtConcurrencyTests(DebtFixtures, TransactionTestCase):
 
 class DebtIssuanceConcurrencyTests(ReturnFixtures, TransactionTestCase):
     def test_full_settlement_racing_issue_uses_existing_customer_gate(self):
-        prior, _, _ = self.finish()
+        with patch('apps.rentals.returns.initial_payment'):
+            prior, _, _ = self.finish()
         booking = create_reservation(customer_account_id=self.customer.pk,
             product_id=self.product.pk, pickup_point_id=self.point.pk, request_id=uuid4())
         with override_settings(DEBUG=True, PAYMENT_ADAPTER='test', PAYMENT_TEST_SCENARIO='failed'):

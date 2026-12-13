@@ -6,8 +6,8 @@ from rest_framework.response import Response
 from rest_framework.viewsets import ReadOnlyModelViewSet
 
 from apps.accounts.permissions import ClientOwnedQuerysetMixin, IsClientOwner
-from .models import Debt, Payment
-from .serializers import DebtSerializer, DebtSettlementSerializer, SettlementPaymentSerializer
+from .models import Debt, Payment, PaymentMethod
+from .serializers import DebtSerializer, DebtSettlementSerializer, SettlementPaymentSerializer, PaymentMethodSerializer
 from .services import PaymentServiceError, settle_debt
 
 
@@ -49,3 +49,30 @@ class DebtViewSet(ClientOwnedQuerysetMixin, ReadOnlyModelViewSet):
             "debt": DebtSerializer(current).data,
             "payment": SettlementPaymentSerializer(payment).data,
         }, status=202 if payment.status == Payment.Status.PENDING else 200)
+
+
+class PaymentMethodViewSet(ClientOwnedQuerysetMixin, ReadOnlyModelViewSet):
+    queryset = PaymentMethod.objects.order_by("-created_at", "pk")
+    serializer_class = PaymentMethodSerializer
+    permission_classes = (IsClientOwner,)
+    owner_lookup = "customer_account_id"
+
+    def create(self, request):
+        return self._write(request, "create")
+
+    def set_default(self, request, pk=None):
+        return self._write(request, "default", self.get_object().pk)
+
+    def deactivate(self, request, pk=None):
+        return self._write(request, "deactivate", self.get_object().pk)
+
+    def _write(self, request, action, method_id=None):
+        from .services import manage_payment_method
+        if not isinstance(request.data, dict) or request.data:
+            return Response({"detail": "Тело запроса должно быть пустым объектом."}, status=400)
+        try:
+            method = manage_payment_method(customer_account_id=request.user.pk,
+                                           action=action, method_id=method_id)
+        except PaymentServiceError:
+            return Response({"detail": "Средство нельзя изменить: проверьте аренды и долги."}, status=409)
+        return Response(self.get_serializer(method).data, status=201 if action == "create" else 200)

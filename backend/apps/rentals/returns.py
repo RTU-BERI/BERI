@@ -1,6 +1,8 @@
 """Confirm a physical return and preserve the inspection and pricing history."""
 
 from uuid import UUID
+from functools import partial
+from apps.payments.services import initial_payment
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, OperationalError, models, transaction
@@ -150,6 +152,7 @@ def complete_return(
                 related_object_type="rental",
                 related_object_id=rental.pk,
             )
+            transaction.on_commit(partial(initial_payment, rental.pk))
             return rental, inspection, True
     except (OperationalError, IntegrityError) as error:
         _database_conflict(error)

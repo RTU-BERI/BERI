@@ -1,7 +1,7 @@
 """Client debt fields; no provider identifiers or partial-payment input."""
 
 from rest_framework import serializers
-from .models import Debt, Payment
+from .models import Debt, Payment, PaymentMethod
 
 
 class DebtSerializer(serializers.ModelSerializer):
@@ -31,4 +31,11 @@ class SettlementPaymentSerializer(serializers.ModelSerializer):
     class Meta:
         model = Payment
         fields = ("id", "amount", "status", "created_at", "resolved_at")
+        read_only_fields = fields
+
+
+class PaymentMethodSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PaymentMethod
+        fields = ("id", "brand", "last4", "is_default", "status", "verification_status", "created_at")
         read_only_fields = fields
