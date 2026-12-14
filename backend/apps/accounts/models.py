@@ -9,8 +9,7 @@ from django.core.exceptions import ValidationError
 from django.db import models, router, transaction
 from django.utils.translation import gettext_lazy as _
 
-from .managers import AccountManager
-from .managers import EmployeeManager
+from .managers import AccountManager, EmployeeManager
 from .validators import (
     PHONE_PATTERN,
     normalize_phone,
@@ -76,16 +75,10 @@ class Account(AbstractBaseUser, PermissionsMixin):
         self._normalize_and_validate_identity()
         super().clean()
 
-    def full_clean(
-        self, exclude=None, validate_unique=True, validate_constraints=True
-    ):
-        # Separators may make valid input longer than the storage field limit.
+    def full_clean(self, *args, **kwargs):
+        # Убираем разделители до проверки длины поля.
         self._normalize_and_validate_identity()
-        return super().full_clean(
-            exclude=exclude,
-            validate_unique=validate_unique,
-            validate_constraints=validate_constraints,
-        )
+        return super().full_clean(*args, **kwargs)
 
     def save(self, *args, **kwargs):
         original_phone = self.phone
@@ -117,23 +110,17 @@ class Employee(models.Model):
         db_table = "employee"
 
     def _validate_service_account(self, using, *, lock=False):
-        account_model = self._meta.get_field("account").remote_field.model
-        queryset = account_model._base_manager.using(using)
+        queryset = Account.objects.using(using)
         if lock:
             queryset = queryset.select_for_update()
         try:
-            # Read the database, not a possibly stale self.account cache.
-            account_type = queryset.values_list("account_type", flat=True).get(
-                pk=self.account_id
-            )
-        except (account_model.DoesNotExist, ValidationError, ValueError, TypeError):
-            raise ValidationError(
-                {"account": "Choose an existing service account."}
-            ) from None
-        if account_type != Account.AccountType.EMPLOYEE:
-            raise ValidationError(
-                {"account": "Employee requires account_type='employee'."}
-            )
+            account = queryset.filter(pk=self.account_id).first()
+        except (ValidationError, ValueError, TypeError):
+            account = None
+        if account is None:
+            raise ValidationError({"account": "Choose an existing service account."})
+        if account.account_type != Account.AccountType.EMPLOYEE:
+            raise ValidationError({"account": "Employee requires account_type='employee'."})
 
     def clean(self):
         super().clean()

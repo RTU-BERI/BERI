@@ -12,16 +12,7 @@ _PHONE_RE = re.compile(PHONE_PATTERN)
 
 def normalize_phone(value):
     """Remove approved separators and require an explicit country prefix."""
-    if not isinstance(value, str):
-        raise ValidationError(
-            _("Enter a phone number with + and 2–15 ASCII digits."),
-            code="invalid_phone",
-        )
-    normalized = "".join(
-        character
-        for character in value
-        if not character.isspace() and character not in "-()"
-    )
+    normalized = re.sub(r"[\s()\-]", "", value) if isinstance(value, str) else ""
     if _PHONE_RE.fullmatch(normalized) is None:
         raise ValidationError(
             _("Enter a phone number with + and 2–15 ASCII digits."),

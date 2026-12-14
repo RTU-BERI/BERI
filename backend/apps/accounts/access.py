@@ -1,11 +1,3 @@
-"""Fresh database-backed authorization snapshots for internal code and DRF.
-
-These reads do not hold locks across a business write. A future write service
-must resolve its target from stored objects, recheck access in its transaction,
-and coordinate locks with account/profile changes. Request payload/query IDs
-are never evidence of ownership or a trusted pickup point.
-"""
-
 import re
 
 from django.core.exceptions import ValidationError
@@ -30,23 +22,20 @@ def get_active_account(user):
 
 
 def get_employee(user):
-    """Resolve the current employee role, profile and its actual pickup point."""
-    account = get_active_account(user)
-    if account is None or account.account_type != Account.AccountType.EMPLOYEE:
+    if not getattr(user, "is_authenticated", False):
+        return None
+    try:
+        account_id = Account._meta.pk.to_python(getattr(user, "pk", None))
+    except (ValidationError, ValueError, TypeError):
         return None
     return Employee.objects.select_related("account", "pickup_point").filter(
-        account_id=account.pk,
+        account_id=account_id,
         account__account_type=Account.AccountType.EMPLOYEE,
         account__is_active=True,
     ).first()
 
 
 def has_permissions(user, permission_names):
-    """Require an explicit, nonempty collection of Django permission names.
-
-    No is_staff requirement applies to API code. Normal Django superuser
-    semantics apply to permissions only, never to ownership or employee scope.
-    """
     if not isinstance(permission_names, (tuple, list, set, frozenset)):
         return False
     if not permission_names or any(
@@ -59,11 +48,6 @@ def has_permissions(user, permission_names):
 
 
 def require_physical_access(user, pickup_point_id, permissions):
-    """Require a current Employee, explicit rights and a server-resolved PV.
-
-    Even a Django superuser needs the employee role and a profile in this point.
-    The caller, not this ID comparison, establishes that the target is trusted.
-    """
     employee = get_employee(user)
     try:
         point_id = Employee._meta.get_field("pickup_point").target_field.to_python(

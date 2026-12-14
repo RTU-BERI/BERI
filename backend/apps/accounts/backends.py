@@ -1,9 +1,4 @@
-"""Password and session authentication using the canonical Account manager.
-
-The Account status is an opaque business value. Only the current is_active
-flag controls authentication; roles and permissions are checked separately.
-"""
-
+from asgiref.sync import sync_to_async
 from django.contrib.auth.backends import ModelBackend
 from django.core.exceptions import ValidationError
 
@@ -33,24 +28,7 @@ class AccountBackend(ModelBackend):
             is_active=True,
         ).first()
 
-    async def aauthenticate(self, request, username=None, password=None, **kwargs):
-        if username is None:
-            username = kwargs.get(Account.USERNAME_FIELD)
-        if username is None or not isinstance(password, str):
-            return None
-        try:
-            account = await Account.objects.aget_by_natural_key(username)
-        except Account.DoesNotExist:
-            Account().set_password(password)
-            return None
-        if not await account.acheck_password(password):
-            return None
-        return await Account.objects.filter(
-            pk=account.pk,
-            phone=account.phone,
-            password=account.password,
-            is_active=True,
-        ).afirst()
+    aauthenticate = sync_to_async(authenticate)
 
     def user_can_authenticate(self, user):
         if not getattr(user, "is_authenticated", False):
@@ -66,8 +44,4 @@ class AccountBackend(ModelBackend):
         except (ValidationError, ValueError, TypeError):
             return None
 
-    async def aget_user(self, user_id):
-        try:
-            return await Account.objects.filter(pk=user_id, is_active=True).afirst()
-        except (ValidationError, ValueError, TypeError):
-            return None
+    aget_user = sync_to_async(get_user)
