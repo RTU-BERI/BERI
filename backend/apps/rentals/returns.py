@@ -5,12 +5,13 @@ from functools import partial
 from apps.payments.services import initial_payment
 
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import models, transaction
+from django.db import transaction
 from django.utils import timezone
 
 from apps.accounts.access import require_physical_access
 from apps.catalog.models import Product
-from apps.inventory.models import ProductItem, _location_state
+from apps.inventory.models import ProductItem
+from apps.inventory.services import current_location
 from apps.reservations.models import Reservation, ReservationItemAssignment
 from apps.reservations.services import ReservationConflict, _set_item_status
 from .models import Inspection, Rental
@@ -72,7 +73,7 @@ def _validate_active_return(rental, reservation, item, now):
         raise ReservationConflict("Аренда или экземпляр находятся в недопустимом для возврата состоянии.")
     try:
         # Location writers hold this same item lock before changing its history.
-        _location_state(item, list(item.location_history.all()), now)
+        current_location(item)
     except ValidationError as error:
         raise ReservationConflict("Местоположение экземпляра не согласовано с историей.") from error
 
@@ -133,9 +134,7 @@ def complete_return(
         rental.ended_by_employee = employee
         rental.final_amount = final_amount
         rental.status = Rental.Status.COMPLETED
-        models.Model.save(
-            rental, update_fields=("ended_at", "ended_by_employee", "final_amount", "status"),
-        )
+        rental.save(update_fields=("ended_at", "ended_by_employee", "final_amount", "status"))
         item_status = returned_item_status(inspection)
         reason = "return_inspection_failed" if item_status == ProductItem.Status.UNAVAILABLE else None
         _set_item_status(item, item_status, ended_at, reason=reason)

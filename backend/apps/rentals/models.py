@@ -6,13 +6,12 @@ from decimal import Decimal
 from django.core.exceptions import ValidationError
 from django.db import models
 
-from apps.model_writes import ServiceRecord, validate_times
 
 
 MAX_AMOUNT = Decimal("9999999999.99")
 
 
-class Rental(ServiceRecord):
+class Rental(models.Model):
     class Status(models.TextChoices):
         ACTIVE = "active", "Active"
         COMPLETED = "completed", "Completed"
@@ -72,12 +71,8 @@ class Rental(ServiceRecord):
             ),
         ]
 
-    def clean(self):
-        super().clean()
-        validate_times(self, "started_at", "ended_at")
 
-
-class Inspection(ServiceRecord):
+class Inspection(models.Model):
     class Type(models.TextChoices):
         PRE_ISSUE = "pre_issue", "Before issue"
         RETURN = "return", "Return"
@@ -122,12 +117,8 @@ class Inspection(ServiceRecord):
             ),
         ]
 
-    def clean(self):
-        super().clean()
-        validate_times(self, "customer_confirmed_at", "inspected_at")
 
-
-class InspectionProblem(ServiceRecord):
+class InspectionProblem(models.Model):
     class Type(models.TextChoices):
         DAMAGE = "damage", "Damage"
         MALFUNCTION = "malfunction", "Malfunction"

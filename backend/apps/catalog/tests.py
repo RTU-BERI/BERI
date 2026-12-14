@@ -2,9 +2,10 @@
 from datetime import time, timedelta
 from decimal import Decimal
 
-from django.db import IntegrityError, models, transaction
+from django.db import IntegrityError, transaction
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.accounts.models import Account
 from apps.inventory.models import ProductItem
@@ -66,6 +67,23 @@ class CatalogTests(Shop, TestCase):
         admin = Account.objects.create_superuser(phone="+12025550106", password="test-password-only",
                                                  account_type="employee", status="demo")
         admin_browser.force_login(admin)
+        component = reverse("admin:catalog_productcomponent_change", args=[self.component.pk])
+        self.assertEqual(admin_browser.post(component, {"name": "Unsafe", "quantity": 2}).status_code, 403)
+        add = reverse("admin:catalog_productcomponent_add")
+        self.assertEqual(admin_browser.post(add, {"product": self.product.pk, "name": "Extra", "quantity": 1}).status_code, 200)
+        self.assertEqual(self.product.components.count(), 1)
+        self.component.refresh_from_db()
+        self.assertEqual(self.component.name, "Battery")
+        tariff = reverse("admin:catalog_producttariff_change", args=[self.tariff.pk])
+        end = (timezone.now() + timedelta(days=2)).date().isoformat()
+        data = {"valid_to_0": end, "valid_to_1": "12:00:00", "hourly_rate": "1.00"}
+        self.assertEqual(admin_browser.post(tariff, data).status_code, 302)
+        self.tariff.refresh_from_db()
+        self.assertEqual(self.tariff.hourly_rate, Decimal("125.50"))
+        self.assertEqual(admin_browser.post(tariff, data).status_code, 403)
+        data = {"product": self.product.pk, "valid_from_0": end, "valid_from_1": "12:00:00", "hourly_rate": "130"}
+        self.assertEqual(admin_browser.post(reverse("admin:catalog_producttariff_add"), data).status_code, 302)
+        self.assertEqual(self.product.tariffs.count(), 2)
         self.assertEqual(admin_browser.post(url, {"name": "Demo saw", "category": self.category.pk,
                                                "description": "Saw", "status": "demo"}).status_code, 302)
         self.assertEqual(self.client.get("/api/products/", {"search": "Demo saw"}).json()[0]["name"],
@@ -75,10 +93,10 @@ class CatalogTests(Shop, TestCase):
         duplicate_tariff = ProductTariff(product=self.product, hourly_rate=Decimal("1.00"),
                                          valid_from=self.tariff.valid_from + timedelta(seconds=1))
         with self.assertRaises(IntegrityError) as overlap, transaction.atomic():
-            models.Model.save(duplicate_tariff, force_insert=True)
+            duplicate_tariff.save(force_insert=True)
         self.assertEqual(overlap.exception.__cause__.diag.constraint_name, "product_tariff_no_overlap")
         duplicate_item = ProductItem(product=self.product, inventory_code=self.item.inventory_code,
                                      status=self.item.status, status_changed_at=self.item.status_changed_at)
         with self.assertRaises(IntegrityError) as duplicate, transaction.atomic():
-            models.Model.save(duplicate_item, force_insert=True)
+            duplicate_item.save(force_insert=True)
         self.assertEqual(duplicate.exception.__cause__.diag.constraint_name, "product_item_inventory_code_key")

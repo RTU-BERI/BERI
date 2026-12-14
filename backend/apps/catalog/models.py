@@ -1,17 +1,9 @@
-from django.apps import apps
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
-from django.db import models, transaction
-from django.db.utils import NotSupportedError
+from django.db import models
+from django.utils import timezone
 
-from apps.model_writes import (
-    HistoryQuerySet, ValidatedQuerySet, period_constraints, validate_period,
-    _full_clean_using,
-    _save_options,
-    _stored_instance,
-    _validation_database,
-)
-
+from apps.periods import period_constraints
 from .validators import (MAX_HOURLY_RATE, validate_positive_hourly_rate, validate_product_status)
 
 
@@ -34,41 +26,7 @@ class AttributeDefinition(models.Model):
         db_table = "attribute_definition"
 
 
-def _reject_omitted_changes(instance, stored, update_fields, protected_fields):
-    if stored is None or update_fields is None:
-        return
-    errors = {}
-    for name in protected_fields:
-        field = instance._meta.get_field(name)
-        if name in update_fields or field.attname in update_fields:
-            continue
-        if getattr(instance, field.attname) != getattr(stored, field.attname):
-            errors[name] = "Include the changed field in update_fields."
-    if errors:
-        raise ValidationError(errors)
-
-
-class CatalogRecord(models.Model):
-    """Блокировка строки и проверка частичной записи для редактируемых данных каталога."""
-    objects = ValidatedQuerySet.as_manager()
-
-    class Meta:
-        abstract = True
-
-    def lock_for_save(self, using):
-        return _stored_instance(self, using, lock=True)
-
-    def save(self, *args, **kwargs):
-        using, options = _save_options(self, args, kwargs)
-        with transaction.atomic(using=using):
-            stored = self.lock_for_save(using)
-            _full_clean_using(self, using)
-            _reject_omitted_changes(self, stored, options.get("update_fields"), self.protected_fields)
-            return super().save(**options)
-
-
-class Product(CatalogRecord):
-    protected_fields = ("category",)
+class Product(models.Model):
     id = models.BigAutoField(primary_key=True)
     category = models.ForeignKey(ProductCategory, on_delete=models.PROTECT, related_name="products")
     name = models.CharField(max_length=200)
@@ -84,15 +42,8 @@ class Product(CatalogRecord):
         db_table = "product"
         base_manager_name = "objects"
 
-    def clean(self):
-        using = _validation_database(self)
-        stored = _stored_instance(self, using)
-        if stored and self.category_id != stored.category_id and stored.attribute_values.using(using).exists():
-            raise ValidationError({"category": "A product with values cannot change category."})
 
-
-class CategoryAttribute(CatalogRecord):
-    protected_fields = ("category",)
+class CategoryAttribute(models.Model):
     id = models.BigAutoField(primary_key=True)
     category = models.ForeignKey(
         ProductCategory, on_delete=models.PROTECT, related_name="category_attributes")
@@ -111,15 +62,8 @@ class CategoryAttribute(CatalogRecord):
             ),
         ]
 
-    def clean(self):
-        using = _validation_database(self)
-        stored = _stored_instance(self, using)
-        if stored and self.category_id != stored.category_id and stored.product_values.using(using).exists():
-            raise ValidationError({"category": "An assigned attribute cannot change category."})
 
-
-class ProductAttributeValue(CatalogRecord):
-    protected_fields = ("product", "category_attribute", "value_text", "value_number", "value_boolean")
+class ProductAttributeValue(models.Model):
     id = models.BigAutoField(primary_key=True)
     product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="attribute_values")
     category_attribute = models.ForeignKey(
@@ -149,33 +93,13 @@ class ProductAttributeValue(CatalogRecord):
             ),
         ]
 
-    def _parents(self, using, *, lock=False):
-        parents = []
-        # All supported writes acquire Product before CategoryAttribute.
-        for name, model in (("product", Product), ("category_attribute", CategoryAttribute)):
-            queryset = model.objects.using(using)
-            if lock:
-                queryset = queryset.select_for_update()
-            try:
-                parent = queryset.get(pk=getattr(self, name + "_id"))
-            except (model.DoesNotExist, ValidationError, ValueError, TypeError):
-                raise ValidationError({name: "Choose an existing related object."}) from None
-            parents.append(parent)
-        return parents
-
     def clean(self):
-        super().clean()
         values = (self.value_text, self.value_number, self.value_boolean)
         if sum(value is not None for value in values) != 1:
-            raise ValidationError({"value_text": "Provide exactly one non-NULL attribute value."})
-        product, attribute = self._parents(_validation_database(self))
-        if product.category_id != attribute.category_id:
-            raise ValidationError({"category_attribute": "The attribute must match the product category."})
-
-    def lock_for_save(self, using):
-        stored = super().lock_for_save(using)
-        self._parents(using, lock=True)
-        return stored
+            raise ValidationError("Заполните одно значение характеристики.")
+        if self.product_id and self.category_attribute_id:
+            if self.product.category_id != self.category_attribute.category_id:
+                raise ValidationError("Характеристика другой категории.")
 
 
 class ProductComponent(models.Model):
@@ -183,8 +107,6 @@ class ProductComponent(models.Model):
     product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="components")
     name = models.CharField(max_length=150)
     quantity = models.IntegerField(validators=[MinValueValidator(1)])
-
-    objects = HistoryQuerySet.as_manager()
 
     class Meta:
         db_table = "product_component"
@@ -196,62 +118,8 @@ class ProductComponent(models.Model):
             ),
         ]
 
-    @staticmethod
-    def _check_uninspected(product_ids, using):
-        inspection = apps.get_model("rentals", "Inspection")
-        if inspection._base_manager.using(using).filter(
-            product_item__product_id__in=product_ids
-        ).exists():
-            raise ValidationError("A product's component set is frozen after its first inspection.")
 
-    def _locked_source(self, using, target_product=None):
-        """Lock parents before this component; never follow a stale reparent."""
-        previous = _stored_instance(self, using)
-        product_ids = set()
-        if previous is not None:
-            product_ids.add(previous.product_id)
-        if target_product is not None:
-            try:
-                product_ids.add(Product._meta.pk.to_python(target_product))
-            except (ValidationError, TypeError, ValueError, OverflowError):
-                raise ValidationError({"product": "Choose an existing product."}) from None
-        if not product_ids or None in product_ids:
-            raise ValidationError({"product": "Choose an existing product."})
-        parents = list(
-            Product._base_manager.using(using).select_for_update()
-            .filter(pk__in=product_ids).order_by("pk")
-        )
-        if {parent.pk for parent in parents} != product_ids:
-            raise ValidationError({"product": "Choose an existing product."})
-        stored = _stored_instance(self, using, lock=True)
-        if (previous is None) != (stored is None) or (
-            previous is not None and previous.product_id != stored.product_id
-        ):
-            raise ValidationError("The component changed; reload it before writing.")
-        if stored is None and not self._state.adding:
-            raise ValidationError("The saved component no longer exists.")
-        self._check_uninspected(product_ids, using)
-        return stored
-
-    def save(self, *args, **kwargs):
-        using, options = _save_options(self, args, kwargs)
-        if options.get("update_fields") is not None and not options["update_fields"]:
-            return None
-        with transaction.atomic(using=using):
-            stored = self._locked_source(using, self.product_id)
-            _full_clean_using(self, using)
-            _reject_omitted_changes(self, stored, options.get("update_fields"), ("product",))
-            return super().save(**options)
-
-    def delete(self, using=None, keep_parents=False):
-        using = using or _validation_database(self)
-        with transaction.atomic(using=using):
-            self._locked_source(using)
-            return super().delete(using=using, keep_parents=keep_parents)
-
-
-class ProductTariff(CatalogRecord):
-    protected_fields = ("valid_to",)
+class ProductTariff(models.Model):
     id = models.BigAutoField(primary_key=True)
     product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="tariffs")
     hourly_rate = models.DecimalField(
@@ -262,8 +130,6 @@ class ProductTariff(CatalogRecord):
     valid_from = models.DateTimeField()
     valid_to = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
-
-    objects = HistoryQuerySet.as_manager()
 
     class Meta:
         db_table = "product_tariff"
@@ -277,11 +143,7 @@ class ProductTariff(CatalogRecord):
         ]
 
     def clean(self):
-        stored = validate_period(self, ("product", "hourly_rate", "created_at"), ("hourly_rate",))
-        if stored and self.valid_to is not None and self.valid_to != stored.valid_to:
-            # Выдача блокирует тот же тариф. Каждая прошлая выдача должна остаться внутри периода.
-            if stored.rentals.using(_validation_database(self)).filter(started_at__gte=self.valid_to).exists():
-                raise ValidationError({"valid_to": "The tariff must still cover every recorded rental start."})
-
-    def delete(self, using=None, keep_parents=False):
-        raise NotSupportedError("Tariff versions cannot be deleted.")
+        if self.valid_to and self.valid_from and self.valid_to <= self.valid_from:
+            raise ValidationError("Конец тарифа должен быть позже начала.")
+        if self.pk and self.valid_to and self.valid_to <= timezone.now():
+            raise ValidationError("Закрыть действующий тариф можно только будущей датой.")

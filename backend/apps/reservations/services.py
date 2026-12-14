@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from uuid import UUID
 
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import IntegrityError, models, transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from apps.accounts.models import Account
@@ -69,7 +69,7 @@ def _set_item_status(item, status, now, *, reason=None):
     item.status = status
     item.status_reason = reason
     item.status_changed_at = now
-    models.Model.save(item, update_fields=("status", "status_reason", "status_changed_at", "updated_at"))
+    item.save(update_fields=("status", "status_reason", "status_changed_at", "updated_at"))
 
 
 @transaction.atomic
@@ -111,8 +111,8 @@ def create_reservation(*, customer_account_id: UUID, product_id: int,
         reservation=reservation, product_item=item, sequence_no=1, assigned_at=now,
     )
     try:
-        models.Model.save(reservation, force_insert=True)
-        models.Model.save(assignment, force_insert=True)
+        reservation.save(force_insert=True)
+        assignment.save(force_insert=True)
     except IntegrityError as error:
         constraint = getattr(getattr(error.__cause__, "diag", None), "constraint_name", None)
         if constraint == "product_item_one_open_assignment":
@@ -184,11 +184,11 @@ def _close_reservation(reservation_id, *, expired):
         raise ValidationError("Состояние экземпляра или назначения расходится с бронью.")
 
     assignment.released_at = now
-    models.Model.save(assignment, update_fields=("released_at",))
+    assignment.save(update_fields=("released_at",))
     reservation.completed_at = now
     if expired:
         reservation.status = Reservation.Status.EXPIRED
-        models.Model.save(reservation, update_fields=("status", "completed_at"))
+        reservation.save(update_fields=("status", "completed_at"))
         create_notification(
             account_id=reservation.customer_account_id,
             notification_type=Notification.Type.RESERVATION_EXPIRED,
@@ -201,7 +201,7 @@ def _close_reservation(reservation_id, *, expired):
     else:
         reservation.status = Reservation.Status.CANCELLED
         reservation.cancelled_at = now
-        models.Model.save(reservation, update_fields=("status", "cancelled_at", "completed_at"))
+        reservation.save(update_fields=("status", "cancelled_at", "completed_at"))
 
     # Closing an assignment does not make a damaged item available.
     if item.status == ProductItem.Status.RESERVED:

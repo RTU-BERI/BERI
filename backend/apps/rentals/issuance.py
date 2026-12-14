@@ -93,12 +93,12 @@ def start_rental(*, actor_account_id, reservation_id, expected_assignment_id):
         rental = Rental(reservation=reservation, product_item=item, payment_method=method,
             tariff=tariff, hourly_rate_applied=tariff.hourly_rate,
             started_by_employee=employee, started_at=now, status=Rental.Status.ACTIVE)
-        models.Model.save(rental, force_insert=True)
+        rental.save(force_insert=True)
         reservation.status = Reservation.Status.FULFILLED
         reservation.completed_at = now
-        models.Model.save(reservation, update_fields=("status", "completed_at"))
+        reservation.save(update_fields=("status", "completed_at"))
         assignment.released_at = now
-        models.Model.save(assignment, update_fields=("released_at",))
+        assignment.save(update_fields=("released_at",))
         _set_item_status(item, ProductItem.Status.RENTED, now)
         create_notification(
             account_id=customer.pk,

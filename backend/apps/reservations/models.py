@@ -5,10 +5,9 @@ import uuid
 from django.conf import settings
 from django.db import models
 
-from apps.model_writes import ServiceRecord
 
 
-class Reservation(ServiceRecord):
+class Reservation(models.Model):
     class Status(models.TextChoices):
         ACTIVE = "active", "Active"
         FULFILLED = "fulfilled", "Fulfilled"
@@ -62,7 +61,7 @@ class Reservation(ServiceRecord):
         ]
 
 
-class ReservationItemAssignment(ServiceRecord):
+class ReservationItemAssignment(models.Model):
     id = models.BigAutoField(primary_key=True)
     reservation = models.ForeignKey(Reservation, on_delete=models.PROTECT, related_name="assignments")
     product_item = models.ForeignKey(

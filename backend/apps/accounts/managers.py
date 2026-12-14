@@ -5,7 +5,6 @@ from django.contrib.auth.base_user import BaseUserManager
 from django.core.exceptions import ValidationError
 from django.db import models
 
-from apps.model_writes import ValidatedQuerySet
 from .validators import normalize_phone
 
 
@@ -62,6 +61,6 @@ class AccountManager(BaseUserManager):
     aget_by_natural_key = sync_to_async(get_by_natural_key)
 
 
-class EmployeeManager(models.Manager.from_queryset(ValidatedQuerySet)):
+class EmployeeManager(models.Manager):
     def create_employee(self, *, account, pickup_point):
         return self.create(account=account, pickup_point=pickup_point)

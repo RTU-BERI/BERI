@@ -5,13 +5,14 @@ from contextlib import contextmanager
 from uuid import UUID
 
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import IntegrityError, OperationalError, models, transaction
+from django.db import IntegrityError, OperationalError, transaction
 from django.utils import timezone
 
 from apps.accounts.access import require_physical_access
 from apps.accounts.models import Account, Employee
 from apps.catalog.models import Product, ProductComponent
-from apps.inventory.models import ProductItem, ProductItemLocationHistory, _location_state
+from apps.inventory.models import ProductItem
+from apps.inventory.services import current_location
 from apps.pickup_points.models import PickupPoint
 from apps.reservations.models import Reservation, ReservationItemAssignment
 from apps.reservations.services import (
@@ -126,10 +127,6 @@ def _locked_booking(reservation_id, snapshot, expected_assignment_id, item_ids):
     reservation = Reservation.objects.select_for_update().get(pk=reservation_id)
     assignments = list(ReservationItemAssignment.objects.select_for_update()
                        .filter(reservation=reservation).order_by("sequence_no"))
-    histories_by_item = {pk: [] for pk in item_ids}
-    histories = ProductItemLocationHistory.objects.select_for_update().filter(product_item_id__in=item_ids)
-    for row in histories.order_by("product_item_id", "valid_from", "pk"):
-        histories_by_item[row.product_item_id].append(row)
     # Every potentially waiting row lock precedes the deadline decision.
     now = timezone.now()
     if (reservation.assigned_product_item_id != snapshot["assigned_product_item_id"]
@@ -152,7 +149,7 @@ def _locked_booking(reservation_id, snapshot, expected_assignment_id, item_ids):
         if (item is None or item.product_id != snapshot["assigned_product_item__product_id"]
                 or item.pickup_point_id != reservation.pickup_point_id):
             raise ReservationConflict("Экземпляр изменился или не соответствует брони.")
-        _location_state(item, histories_by_item[item_id], now)
+        current_location(item)
     old = items[reservation.assigned_product_item_id]
     if old.status != ProductItem.Status.RESERVED:
         raise ReservationConflict("Текущий экземпляр не зарезервирован.")
@@ -172,9 +169,9 @@ def _existing_inspection(reservation, assignment, old, now):
 
 
 def _save_observation(inspection, problems):
-    models.Model.save(inspection, force_insert=True)
+    inspection.save(force_insert=True)
     for fields in problems:
-        models.Model.save(InspectionProblem(inspection=inspection, **fields), force_insert=True)
+        InspectionProblem.objects.create(inspection=inspection, **fields)
     return inspection
 
 
@@ -273,19 +270,19 @@ def replace_after_inspection(*, actor_account_id, reservation_id, expected_assig
                                          condition_ok, completeness_ok, comment, normalized)
         _set_item_status(old, ProductItem.Status.UNAVAILABLE, now, reason=reason)
         assignment.released_at = now
-        models.Model.save(assignment, update_fields=("released_at",))
+        assignment.save(update_fields=("released_at",))
         if new is not None:
             next_assignment = ReservationItemAssignment(reservation=reservation,
                 product_item=new, sequence_no=assignment.sequence_no + 1,
                 assigned_by_employee=employee, reason=reason, assigned_at=now)
-            models.Model.save(next_assignment, force_insert=True)
+            next_assignment.save(force_insert=True)
             _set_item_status(new, ProductItem.Status.RESERVED, now)
             reservation.assigned_product_item_id = new.pk
-            models.Model.save(reservation, update_fields=("assigned_product_item",))
+            reservation.save(update_fields=("assigned_product_item",))
             return inspection, reservation, next_assignment
         reservation.status = Reservation.Status.CANCELLED
         reservation.completion_reason = completion_reason
         reservation.cancelled_at = reservation.completed_at = now
-        models.Model.save(reservation, update_fields=(
+        reservation.save(update_fields=(
             "status", "completion_reason", "cancelled_at", "completed_at"))
         return inspection, reservation, assignment
