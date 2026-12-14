@@ -1,6 +1,7 @@
 """Pre-issue observations and atomic replacement; no issuance or Rental writes."""
 
 from collections import Counter
+from contextlib import contextmanager
 from uuid import UUID
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -14,7 +15,7 @@ from apps.inventory.models import ProductItem, ProductItemLocationHistory, _loca
 from apps.pickup_points.models import PickupPoint
 from apps.reservations.models import Reservation, ReservationItemAssignment
 from apps.reservations.services import (
-    ReservationConflict, _set_item_status, is_reservation_active,
+    ReservationConflict, _set_item_status, available_items, is_reservation_active,
 )
 from .models import Inspection, InspectionProblem, Rental
 
@@ -188,39 +189,41 @@ def _insert_observation(reservation, employee, old, now, condition_ok, completen
     return _save_observation(inspection, problems)
 
 
-def _database_conflict(error):
-    code = getattr(error.__cause__, "sqlstate", None)
-    if code in {"55P03", "40P01", "23505"}:
-        raise ReservationConflict("Экземпляр занят либо операция конфликтует. Обновите данные.") from error
-    raise error
+@contextmanager
+def rental_transaction():
+    """Конфликт блокировки или уникальности сообщаем после отката."""
+    try:
+        with transaction.atomic():
+            yield
+    except (OperationalError, IntegrityError) as error:
+        if getattr(error.__cause__, "sqlstate", None) in {"55P03", "40P01", "23505"}:
+            raise ReservationConflict("Экземпляр занят либо операция конфликтует. Обновите данные.") from error
+        raise
 
 
 def record_pre_issue(*, actor_account_id, reservation_id, expected_assignment_id,
                      condition_ok, completeness_ok, comment=None, problems=None):
     """One healthy observation per current assignment; exact own retries are safe."""
     problems = [] if problems is None else problems
-    try:
-        with transaction.atomic():
-            employee, snapshot, product = _source(
-                actor_account_id, reservation_id, expected_assignment_id, INSPECT_PERMISSIONS)
-            normalized = _observation(product.pk, condition_ok, completeness_ok, comment, problems)
-            if not condition_ok or not completeness_ok:
-                raise ValidationError("Проблемный осмотр отправьте вместе с решением о замене/отмене.")
-            reservation, assignment, old, _, now = _locked_booking(
-                reservation_id, snapshot, expected_assignment_id, [snapshot["assigned_product_item_id"]])
-            require_physical_access(employee.account, reservation.pickup_point_id, INSPECT_PERMISSIONS)
-            existing = _existing_inspection(reservation, assignment, old, now)
-            if existing is not None:
-                if (existing.employee_id != employee.pk or existing.condition_ok != condition_ok
-                        or existing.completeness_ok != completeness_ok or existing.comment != comment
-                        or existing.customer_confirmed_at is not None or existing.problems.exists()):
-                    raise ReservationConflict("Осмотр уже сохранён с другими данными.")
-                return existing, reservation, assignment
-            inspection = _insert_observation(reservation, employee, old, now,
-                                             condition_ok, completeness_ok, comment, normalized)
-            return inspection, reservation, assignment
-    except (OperationalError, IntegrityError) as error:
-        _database_conflict(error)
+    with rental_transaction():
+        employee, snapshot, product = _source(
+            actor_account_id, reservation_id, expected_assignment_id, INSPECT_PERMISSIONS)
+        normalized = _observation(product.pk, condition_ok, completeness_ok, comment, problems)
+        if not condition_ok or not completeness_ok:
+            raise ValidationError("Проблемный осмотр отправьте вместе с решением о замене/отмене.")
+        reservation, assignment, old, _, now = _locked_booking(
+            reservation_id, snapshot, expected_assignment_id, [snapshot["assigned_product_item_id"]])
+        require_physical_access(employee.account, reservation.pickup_point_id, INSPECT_PERMISSIONS)
+        existing = _existing_inspection(reservation, assignment, old, now)
+        if existing is not None:
+            if (existing.employee_id != employee.pk or existing.condition_ok != condition_ok
+                    or existing.completeness_ok != completeness_ok or existing.comment != comment
+                    or existing.customer_confirmed_at is not None or existing.problems.exists()):
+                raise ReservationConflict("Осмотр уже сохранён с другими данными.")
+            return existing, reservation, assignment
+        inspection = _insert_observation(reservation, employee, old, now,
+                                         condition_ok, completeness_ok, comment, normalized)
+        return inspection, reservation, assignment
 
 
 def replace_after_inspection(*, actor_account_id, reservation_id, expected_assignment_id,
@@ -237,64 +240,55 @@ def replace_after_inspection(*, actor_account_id, reservation_id, expected_assig
         _positive_id(replacement_item_id, "replacement_item_id")
     if decline_replacement and replacement_item_id is not None:
         raise ValidationError("При отказе от замены не указывайте новый экземпляр.")
-    try:
-        with transaction.atomic():
-            employee, snapshot, product = _source(
-                actor_account_id, reservation_id, expected_assignment_id, REPLACE_PERMISSIONS)
-            normalized = _observation(product.pk, condition_ok, completeness_ok, comment, problems)
-            if condition_ok and completeness_ok:
-                raise ValidationError("Для замены необходим проблемный осмотр.")
-            history_ids = ReservationItemAssignment.objects.filter(
-                reservation_id=reservation_id).values_list("product_item_id", flat=True)
-            candidates = ProductItem.objects.filter(product_id=product.pk,
-                pickup_point_id=snapshot["pickup_point_id"], status=ProductItem.Status.AVAILABLE
-            ).exclude(pk__in=history_ids).exclude(
-                pk__in=ReservationItemAssignment.objects.filter(released_at__isnull=True).values("product_item_id")
-            ).exclude(pk__in=Rental.objects.filter(status=Rental.Status.ACTIVE).values("product_item_id"))
-            if decline_replacement:
-                candidate_id = None
-            elif replacement_item_id is not None:
-                candidate_id = candidates.filter(pk=replacement_item_id).values_list("pk", flat=True).first()
-                if candidate_id is None:
-                    raise ReservationConflict("Выбранный экземпляр недоступен для замены.")
-            else:
-                candidate_id = candidates.order_by("pk").values_list("pk", flat=True).first()
-            ids = [snapshot["assigned_product_item_id"]]
-            if candidate_id is not None:
-                ids.append(candidate_id)
-            reservation, assignment, old, items, now = _locked_booking(
-                reservation_id, snapshot, expected_assignment_id, ids)
-            require_physical_access(employee.account, reservation.pickup_point_id, REPLACE_PERMISSIONS)
-            if _existing_inspection(reservation, assignment, old, now) is not None:
-                raise ReservationConflict("Результат осмотра этого назначения уже зафиксирован.")
-            new = items.get(candidate_id)
-            if new is not None and (new.status != ProductItem.Status.AVAILABLE
-                    or ReservationItemAssignment.objects.filter(product_item=new, released_at__isnull=True).exists()
-                    or ReservationItemAssignment.objects.filter(reservation=reservation, product_item=new).exists()):
-                raise ReservationConflict("Новый экземпляр уже занят или использовался в этой брони.")
-            if new is None and completion_reason is None:
-                raise ValidationError({"completion_reason": "Для отмены необходима явная причина."})
-            inspection = _insert_observation(reservation, employee, old, now,
-                                             condition_ok, completeness_ok, comment, normalized)
-            _set_item_status(old, ProductItem.Status.UNAVAILABLE, now)
-            old.status_reason = reason
-            models.Model.save(old, update_fields=("status_reason",))
-            assignment.released_at = now
-            models.Model.save(assignment, update_fields=("released_at",))
-            if new is not None:
-                next_assignment = ReservationItemAssignment(reservation=reservation,
-                    product_item=new, sequence_no=assignment.sequence_no + 1,
-                    assigned_by_employee=employee, reason=reason, assigned_at=now)
-                models.Model.save(next_assignment, force_insert=True)
-                _set_item_status(new, ProductItem.Status.RESERVED, now)
-                reservation.assigned_product_item_id = new.pk
-                models.Model.save(reservation, update_fields=("assigned_product_item",))
-                return inspection, reservation, next_assignment
-            reservation.status = Reservation.Status.CANCELLED
-            reservation.completion_reason = completion_reason
-            reservation.cancelled_at = reservation.completed_at = now
-            models.Model.save(reservation, update_fields=(
-                "status", "completion_reason", "cancelled_at", "completed_at"))
-            return inspection, reservation, assignment
-    except (OperationalError, IntegrityError) as error:
-        _database_conflict(error)
+    with rental_transaction():
+        employee, snapshot, product = _source(
+            actor_account_id, reservation_id, expected_assignment_id, REPLACE_PERMISSIONS)
+        normalized = _observation(product.pk, condition_ok, completeness_ok, comment, problems)
+        if condition_ok and completeness_ok:
+            raise ValidationError("Для замены необходим проблемный осмотр.")
+        history_ids = ReservationItemAssignment.objects.filter(
+            reservation_id=reservation_id).values_list("product_item_id", flat=True)
+        candidates = available_items(product.pk, snapshot["pickup_point_id"]).exclude(pk__in=history_ids)
+        if decline_replacement:
+            candidate_id = None
+        elif replacement_item_id is not None:
+            candidate_id = candidates.filter(pk=replacement_item_id).values_list("pk", flat=True).first()
+            if candidate_id is None:
+                raise ReservationConflict("Выбранный экземпляр недоступен для замены.")
+        else:
+            candidate_id = candidates.values_list("pk", flat=True).first()
+        ids = [snapshot["assigned_product_item_id"]]
+        if candidate_id is not None:
+            ids.append(candidate_id)
+        reservation, assignment, old, items, now = _locked_booking(
+            reservation_id, snapshot, expected_assignment_id, ids)
+        require_physical_access(employee.account, reservation.pickup_point_id, REPLACE_PERMISSIONS)
+        if _existing_inspection(reservation, assignment, old, now) is not None:
+            raise ReservationConflict("Результат осмотра этого назначения уже зафиксирован.")
+        new = items.get(candidate_id)
+        if new is not None and (new.status != ProductItem.Status.AVAILABLE
+                or ReservationItemAssignment.objects.filter(product_item=new, released_at__isnull=True).exists()
+                or ReservationItemAssignment.objects.filter(reservation=reservation, product_item=new).exists()):
+            raise ReservationConflict("Новый экземпляр уже занят или использовался в этой брони.")
+        if new is None and completion_reason is None:
+            raise ValidationError({"completion_reason": "Для отмены необходима явная причина."})
+        inspection = _insert_observation(reservation, employee, old, now,
+                                         condition_ok, completeness_ok, comment, normalized)
+        _set_item_status(old, ProductItem.Status.UNAVAILABLE, now, reason=reason)
+        assignment.released_at = now
+        models.Model.save(assignment, update_fields=("released_at",))
+        if new is not None:
+            next_assignment = ReservationItemAssignment(reservation=reservation,
+                product_item=new, sequence_no=assignment.sequence_no + 1,
+                assigned_by_employee=employee, reason=reason, assigned_at=now)
+            models.Model.save(next_assignment, force_insert=True)
+            _set_item_status(new, ProductItem.Status.RESERVED, now)
+            reservation.assigned_product_item_id = new.pk
+            models.Model.save(reservation, update_fields=("assigned_product_item",))
+            return inspection, reservation, next_assignment
+        reservation.status = Reservation.Status.CANCELLED
+        reservation.completion_reason = completion_reason
+        reservation.cancelled_at = reservation.completed_at = now
+        models.Model.save(reservation, update_fields=(
+            "status", "completion_reason", "cancelled_at", "completed_at"))
+        return inspection, reservation, assignment

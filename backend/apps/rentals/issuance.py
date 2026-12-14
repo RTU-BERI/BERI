@@ -1,6 +1,6 @@
 """Подтверждение выдачи на существующих моделях и проверках S2-P4."""
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, OperationalError, models, transaction
+from django.db import models
 from django.utils import timezone
 
 from apps.accounts.access import require_physical_access
@@ -11,7 +11,7 @@ from apps.payments.services import has_open_debt, lock_default_payment_method
 from apps.reservations.models import Reservation, ReservationItemAssignment
 from apps.reservations.services import ReservationConflict, _set_item_status, is_reservation_active
 from .models import Rental
-from .services import _database_conflict, _existing_inspection, _locked_booking, _source
+from .services import rental_transaction, _existing_inspection, _locked_booking, _source
 from apps.notifications.models import Notification
 from apps.notifications.services import create_notification
 
@@ -41,76 +41,72 @@ def _replayed_rental(rental, employee, expected_assignment_id):
 
 # Проверяет допуск и атомарно начинает одну аренду либо возвращает точный повтор.
 def start_rental(*, actor_account_id, reservation_id, expected_assignment_id):
-    try:
-        with transaction.atomic():
-            employee, snapshot, product = _source(
-                actor_account_id, reservation_id, expected_assignment_id, ISSUE_PERMISSIONS)
-            # Общие Product/ПВ locks сериализуют выдачи ещё до проверки отсутствия Rental.
-            existing = Rental.objects.filter(reservation_id=reservation_id).first()
-            if existing is not None:
-                return _replayed_rental(existing, employee, expected_assignment_id), False
+    with rental_transaction():
+        employee, snapshot, product = _source(
+            actor_account_id, reservation_id, expected_assignment_id, ISSUE_PERMISSIONS)
+        # Общие Product/ПВ locks сериализуют выдачи ещё до проверки отсутствия Rental.
+        existing = Rental.objects.filter(reservation_id=reservation_id).first()
+        if existing is not None:
+            return _replayed_rental(existing, employee, expected_assignment_id), False
 
-            customer_id = Reservation.objects.values_list("customer_account_id", flat=True).get(pk=reservation_id)
-            # Customer до Item, как при бронировании; NOWAIT не создаёт обратного ожидания.
-            customer = Account.objects.select_for_update(no_key=True, nowait=True).get(pk=customer_id)
-            # После бронирования клиент мог быть деактивирован или сменить тип аккаунта.
-            if not customer.is_active or customer.account_type != Account.AccountType.CUSTOMER:
-                raise ReservationConflict("Аккаунт клиента недоступен для выдачи.")
-            try:
-                reservation, assignment, item, _, _ = _locked_booking(
-                    reservation_id, snapshot, expected_assignment_id, [snapshot["assigned_product_item_id"]])
-            except ValidationError as error:
-                raise ReservationConflict("Состояние экземпляра не согласовано с бронью.") from error
-            if reservation.customer_account_id != customer.pk:
-                raise ReservationConflict("Клиент брони изменился. Обновите данные.")
+        customer_id = Reservation.objects.values_list("customer_account_id", flat=True).get(pk=reservation_id)
+        # Customer до Item, как при бронировании; NOWAIT не создаёт обратного ожидания.
+        customer = Account.objects.select_for_update(no_key=True, nowait=True).get(pk=customer_id)
+        # После бронирования клиент мог быть деактивирован или сменить тип аккаунта.
+        if not customer.is_active or customer.account_type != Account.AccountType.CUSTOMER:
+            raise ReservationConflict("Аккаунт клиента недоступен для выдачи.")
+        try:
+            reservation, assignment, item, _, _ = _locked_booking(
+                reservation_id, snapshot, expected_assignment_id, [snapshot["assigned_product_item_id"]])
+        except ValidationError as error:
+            raise ReservationConflict("Состояние экземпляра не согласовано с бронью.") from error
+        if reservation.customer_account_id != customer.pk:
+            raise ReservationConflict("Клиент брони изменился. Обновите данные.")
 
-            try:
-                method = lock_default_payment_method(customer.pk)
-            except ValidationError as error:
-                raise ReservationConflict("Платежное средство не прошло проверку данных.") from error
-            if method is None:
-                raise ReservationConflict("Нет допустимого платежного средства по умолчанию.")
+        try:
+            method = lock_default_payment_method(customer.pk)
+        except ValidationError as error:
+            raise ReservationConflict("Платежное средство не прошло проверку данных.") from error
+        if method is None:
+            raise ReservationConflict("Нет допустимого платежного средства по умолчанию.")
 
-            lookup_time = timezone.now()
-            tariff = ProductTariff.objects.select_for_update(no_key=True).filter(
-                models.Q(valid_to__isnull=True) | models.Q(valid_to__gt=lookup_time),
-                product=product, valid_from__lte=lookup_time,
-            ).first()
-            # Все ожидающие row locks получены: срок и тариф проверяются на фактический момент.
-            require_physical_access(employee.account, reservation.pickup_point_id, ISSUE_PERMISSIONS)
-            now = timezone.now()
-            if not is_reservation_active(reservation, at=now):
-                raise ReservationConflict("Бронь завершена или просрочена.")
-            if tariff is None or not (tariff.valid_from <= now and (tariff.valid_to is None or now < tariff.valid_to)):
-                raise ReservationConflict("На момент выдачи нет действующего тарифа. Обновите данные.")
-            inspection = _existing_inspection(reservation, assignment, item, now)
-            if (inspection is None or not inspection.condition_ok or not inspection.completeness_ok
-                    or inspection.problems.exists()):
-                raise ReservationConflict("Нужен положительный осмотр текущего назначения.")
-            if has_open_debt(customer.pk):
-                raise ReservationConflict("У клиента есть открытая задолженность.")
+        lookup_time = timezone.now()
+        tariff = ProductTariff.objects.select_for_update(no_key=True).filter(
+            models.Q(valid_to__isnull=True) | models.Q(valid_to__gt=lookup_time),
+            product=product, valid_from__lte=lookup_time,
+        ).first()
+        # Все ожидающие row locks получены: срок и тариф проверяются на фактический момент.
+        require_physical_access(employee.account, reservation.pickup_point_id, ISSUE_PERMISSIONS)
+        now = timezone.now()
+        if not is_reservation_active(reservation, at=now):
+            raise ReservationConflict("Бронь завершена или просрочена.")
+        if tariff is None or not (tariff.valid_from <= now and (tariff.valid_to is None or now < tariff.valid_to)):
+            raise ReservationConflict("На момент выдачи нет действующего тарифа. Обновите данные.")
+        inspection = _existing_inspection(reservation, assignment, item, now)
+        if (inspection is None or not inspection.condition_ok or not inspection.completeness_ok
+                or inspection.problems.exists()):
+            raise ReservationConflict("Нужен положительный осмотр текущего назначения.")
+        if has_open_debt(customer.pk):
+            raise ReservationConflict("У клиента есть открытая задолженность.")
 
-            # Фиксируем ставку и одно время события; окончание и стоимость здесь не определяются.
-            rental = Rental(reservation=reservation, product_item=item, payment_method=method,
-                tariff=tariff, hourly_rate_applied=tariff.hourly_rate,
-                started_by_employee=employee, started_at=now, status=Rental.Status.ACTIVE)
-            models.Model.save(rental, force_insert=True)
-            reservation.status = Reservation.Status.FULFILLED
-            reservation.completed_at = now
-            models.Model.save(reservation, update_fields=("status", "completed_at"))
-            assignment.released_at = now
-            models.Model.save(assignment, update_fields=("released_at",))
-            _set_item_status(item, ProductItem.Status.RENTED, now)
-            create_notification(
-                account_id=customer.pk,
-                notification_type=Notification.Type.RENTAL_ISSUED,
-                title="Rental issued",
-                message="Your rental has been successfully issued.",
-                event_key=f"rental:{rental.pk}:issued",
-                related_object_type="rental",
-                related_object_id=rental.pk,
-            )
-            return rental, True
-    except (OperationalError, IntegrityError) as error:
-        # Конфликт разбирается после отката всей транзакции, а не после частичной выдачи.
-        _database_conflict(error)
+        # Фиксируем ставку и одно время события; окончание и стоимость здесь не определяются.
+        rental = Rental(reservation=reservation, product_item=item, payment_method=method,
+            tariff=tariff, hourly_rate_applied=tariff.hourly_rate,
+            started_by_employee=employee, started_at=now, status=Rental.Status.ACTIVE)
+        models.Model.save(rental, force_insert=True)
+        reservation.status = Reservation.Status.FULFILLED
+        reservation.completed_at = now
+        models.Model.save(reservation, update_fields=("status", "completed_at"))
+        assignment.released_at = now
+        models.Model.save(assignment, update_fields=("released_at",))
+        _set_item_status(item, ProductItem.Status.RENTED, now)
+        create_notification(
+            account_id=customer.pk,
+            notification_type=Notification.Type.RENTAL_ISSUED,
+            title="Rental issued",
+            message="Your rental has been successfully issued.",
+            event_key=f"rental:{rental.pk}:issued",
+            related_object_type="rental",
+            related_object_id=rental.pk,
+        )
+        return rental, True

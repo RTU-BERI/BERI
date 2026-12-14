@@ -21,18 +21,44 @@ from .serializers import (EmployeeRentalSummarySerializer, InspectionInputSerial
 from .services import INSPECT_PERMISSIONS, REPLACE_PERMISSIONS, record_pre_issue, replace_after_inspection
 
 
-class PreIssueInspectionView(EmployeePickupPointQuerysetMixin, GenericAPIView):
+def return_result(rental, inspection):
+    return {
+        **RentalReturnSerializer(rental).data,
+        "item_status": returned_item_status(inspection),
+        "inspection": InspectionSerializer(inspection).data,
+    }
+
+
+class EmployeeOperation(EmployeePickupPointQuerysetMixin, GenericAPIView):
     queryset = Reservation.objects.all()
     pickup_point_lookup = "pickup_point_id"
     permission_classes = (CanPerformPhysicalOperation,)
-    serializer_class = InspectionInputSerializer
-
-    @property
-    def required_permissions(self):
-        return ("rentals.view_inspection",) if self.request.method in ("GET", "HEAD", "OPTIONS") else INSPECT_PERMISSIONS
+    http_method_names = ("post", "options")
 
     def get_physical_pickup_point_id(self):
         return get_object_or_404(self.get_queryset(), pk=self.kwargs["pk"]).pickup_point_id
+
+    def post(self, request, pk):
+        target = self.get_object()
+        data = self.get_serializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        try:
+            return self.execute(request.user.pk, target.pk, data.validated_data)
+        except DomainValidationError as error:
+            details = error.message_dict if hasattr(error, "message_dict") else error.messages
+            raise serializers.ValidationError(details) from error
+        except ReservationConflict as error:
+            return Response({"detail": str(error)}, status=409)
+
+
+class PreIssueInspectionView(EmployeeOperation):
+    serializer_class = InspectionInputSerializer
+    http_method_names = ("get", "head", "post", "options")
+    inspect = staticmethod(record_pre_issue)
+
+    @property
+    def required_permissions(self):
+        return INSPECT_PERMISSIONS if self.request.method == "POST" else ("rentals.view_inspection",)
 
     def get(self, request, pk):
         # The UI needs the current assignment ID before its first inspection.
@@ -54,18 +80,10 @@ class PreIssueInspectionView(EmployeePickupPointQuerysetMixin, GenericAPIView):
                 "inspections": InspectionSerializer(rows, many=True).data,
             })
 
-    def perform(self, request, operation):
-        reservation = self.get_object()
-        data = self.get_serializer(data=request.data)
-        data.is_valid(raise_exception=True)
-        try:
-            inspection, reservation, assignment = operation(
-                actor_account_id=request.user.pk, reservation_id=reservation.pk, **data.validated_data)
-        except DomainValidationError as error:
-            raise serializers.ValidationError(
-                error.message_dict if hasattr(error, "message_dict") else error.messages) from error
-        except ReservationConflict as error:
-            return Response({"detail": str(error)}, status=409)
+    def execute(self, actor, pk, fields):
+        inspection, reservation, assignment = self.inspect(
+            actor_account_id=actor, reservation_id=pk, **fields,
+        )
         return Response({
             "inspection": InspectionSerializer(inspection).data,
             "reservation_id": str(reservation.pk), "reservation_status": reservation.status,
@@ -74,83 +92,37 @@ class PreIssueInspectionView(EmployeePickupPointQuerysetMixin, GenericAPIView):
             "assignment_id": assignment.pk, "sequence_no": assignment.sequence_no,
         })
 
-    def post(self, request, pk):
-        return self.perform(request, record_pre_issue)
-
 
 class InspectionReplacementView(PreIssueInspectionView):
     serializer_class = ReplacementInputSerializer
     http_method_names = ("post", "options")
-
-    @property
-    def required_permissions(self):
-        return REPLACE_PERMISSIONS
-
-    def post(self, request, pk):
-        return self.perform(request, replace_after_inspection)
+    required_permissions = REPLACE_PERMISSIONS
+    inspect = staticmethod(replace_after_inspection)
 
 
-# Подтверждает выдачу через существующую проверку сотрудника и scope его ПВ.
-class RentalStartView(EmployeePickupPointQuerysetMixin, GenericAPIView):
-    queryset = Reservation.objects.all()
-    pickup_point_lookup = "pickup_point_id"
-    permission_classes = (CanPerformPhysicalOperation,)
+class RentalStartView(EmployeeOperation):
     required_permissions = ISSUE_PERMISSIONS
     serializer_class = RentalStartInputSerializer
-    http_method_names = ("post", "options")
 
-    # Определяет ПВ из сохранённой брони, не из утверждений клиента.
-    def get_physical_pickup_point_id(self):
-        return get_object_or_404(self.get_queryset(), pk=self.kwargs["pk"]).pickup_point_id
-
-    # Передаёт проверенный запрос сервису и различает новую выдачу и повтор.
-    def post(self, request, pk):
-        reservation = self.get_object()
-        data = self.get_serializer(data=request.data)
-        data.is_valid(raise_exception=True)
-        try:
-            rental, created = start_rental(actor_account_id=request.user.pk,
-                reservation_id=reservation.pk, **data.validated_data)
-        except DomainValidationError as error:
-            raise serializers.ValidationError(
-                error.message_dict if hasattr(error, "message_dict") else error.messages) from error
-        except ReservationConflict as error:
-            return Response({"detail": str(error)}, status=409)
+    def execute(self, actor, pk, fields):
+        rental, created = start_rental(actor_account_id=actor, reservation_id=pk, **fields)
         return Response(RentalSerializer(rental).data, status=201 if created else 200)
 
 
-class RentalReturnView(EmployeePickupPointQuerysetMixin, GenericAPIView):
+class RentalReturnView(EmployeeOperation):
     queryset = Rental.objects.select_related("reservation")
     pickup_point_lookup = "reservation__pickup_point_id"
-    permission_classes = (CanPerformPhysicalOperation,)
     required_permissions = RETURN_PERMISSIONS
     serializer_class = ReturnInspectionInputSerializer
     parser_classes = (JSONParser,)
-    http_method_names = ("post", "options")
 
     def get_physical_pickup_point_id(self):
         rental = get_object_or_404(self.get_queryset(), pk=self.kwargs["pk"])
         return rental.reservation.pickup_point_id
 
-    def post(self, request, pk):
-        rental = self.get_object()
-        data = self.get_serializer(data=request.data)
-        data.is_valid(raise_exception=True)
-        try:
-            rental, inspection, created = complete_return(
-                actor_account_id=request.user.pk, rental_id=rental.pk, **data.validated_data,
-            )
-        except DomainValidationError as error:
-            raise serializers.ValidationError(
-                error.message_dict if hasattr(error, "message_dict") else error.messages,
-            ) from error
-        except ReservationConflict as error:
-            return Response({"detail": str(error)}, status=409)
-        return Response({
-            **RentalReturnSerializer(rental).data,
-            "item_status": returned_item_status(inspection),
-            "inspection": InspectionSerializer(inspection).data,
-        }, status=201 if created else 200)
+    def execute(self, actor, pk, fields):
+        rental, inspection, created = complete_return(actor_account_id=actor, rental_id=pk, **fields)
+        return Response(return_result(rental, inspection), status=201 if created else 200)
 
 
 class EmployeeRentalListView(EmployeePickupPointQuerysetMixin, GenericAPIView):
@@ -184,11 +156,7 @@ class EmployeeRentalDetailView(EmployeeRentalListView):
                 ).prefetch_related("problems").first()
                 if inspection is None:
                     return Response({"detail": "Сохранённый осмотр возврата не найден."}, status=409)
-                result = {
-                    **saved,
-                    "inspection": InspectionSerializer(inspection).data,
-                    "item_status": returned_item_status(inspection),
-                }
+                result = return_result(rental, inspection)
             components = ProductComponent.objects.filter(
                 product_id=rental.product_item.product_id,
             ).order_by("pk").values("id", "name", "quantity")

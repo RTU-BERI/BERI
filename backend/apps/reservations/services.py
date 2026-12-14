@@ -36,172 +36,98 @@ class ReservationEligibilityError(ReservationConflict):
 
 def _check_booking_eligibility(customer_id: UUID):
     if has_open_debt(customer_id):
-        raise ReservationEligibilityError(
-            "open_debt",
-            "Чтобы забронировать товар, погасите задолженность.",
-        )
-
-    payment_method_required = (
-        "Для бронирования требуется активное подтверждённое платёжное средство по умолчанию."
-    )
+        raise ReservationEligibilityError("open_debt", "Чтобы забронировать товар, погасите задолженность.")
     try:
         method = lock_default_payment_method(customer_id)
-    except ValidationError as error:
-        raise ReservationEligibilityError(
-            "payment_method_required", payment_method_required
-        ) from error
+    except ValidationError:
+        method = None
     if method is None:
-        raise ReservationEligibilityError("payment_method_required", payment_method_required)
+        raise ReservationEligibilityError(
+            "payment_method_required",
+            "Для бронирования требуется активное подтверждённое платёжное средство по умолчанию.",
+        )
+
+
+def available_items(product_id, pickup_point_id):
+    """Одинаковое правило выбора для новой брони и замены."""
+    assigned = ReservationItemAssignment.objects.filter(released_at__isnull=True)
+    rented = Rental.objects.filter(status=Rental.Status.ACTIVE)
+    return ProductItem.objects.filter(
+        product_id=product_id, pickup_point_id=pickup_point_id, status=ProductItem.Status.AVAILABLE,
+    ).exclude(pk__in=assigned.values("product_item_id")).exclude(
+        pk__in=rented.values("product_item_id")
+    ).order_by("pk")
 
 
 def _validate_target(model, pk, field):
-    if (
-        type(pk) is not int
-        or not 1 <= pk <= MAX_BIGINT_ID
-        or not model.objects.filter(pk=pk).exists()
-    ):
+    if type(pk) is not int or not 1 <= pk <= MAX_BIGINT_ID or not model.objects.filter(pk=pk).exists():
         raise ValidationError({field: "Укажите существующий объект."})
 
 
-def _active_rentals_for_item(item_id):
-    return Rental.objects.filter(product_item_id=item_id, status=Rental.Status.ACTIVE)
-
-
 def _set_item_status(item, status, now, *, reason=None):
-    # The caller holds the item lock and owns the lifecycle transition.
+    # Сервис уже заблокировал экземпляр. Место и история не меняются.
     item.status = status
     item.status_reason = reason
     item.status_changed_at = now
-    models.Model.save(
-        item,
-        update_fields=(
-            "status",
-            "status_reason",
-            "status_changed_at",
-            "updated_at",
-        ),
-    )
+    models.Model.save(item, update_fields=("status", "status_reason", "status_changed_at", "updated_at"))
 
 
-def create_reservation(
-    *,
-    customer_account_id: UUID,
-    product_id: int,
-    pickup_point_id: int,
-    request_id: UUID
-) -> Reservation:
-    """Reserve one free item. Reuse the UUID for retries of the same request.
-
-    The account UUID must come from the authenticated caller. A retry returns
-    the original record, including its current persisted status and expiry.
-    """
+@transaction.atomic
+def create_reservation(*, customer_account_id: UUID, product_id: int,
+                       pickup_point_id: int, request_id: UUID) -> Reservation:
     if not isinstance(customer_account_id, UUID):
         raise PermissionDenied("Для бронирования нужен активный аккаунт клиента.")
     if not isinstance(request_id, UUID):
         raise ValidationError({"request_id": "Укажите UUID запроса."})
 
+    account = Account.objects.select_for_update(no_key=True).filter(
+        pk=customer_account_id, is_active=True, account_type=Account.AccountType.CUSTOMER,
+    ).first()
+    if not account:
+        raise PermissionDenied("Для бронирования нужен активный аккаунт клиента.")
+    _validate_target(Product, product_id, "product_id")
+    _validate_target(PickupPoint, pickup_point_id, "pickup_point_id")
+
+    # Точный повтор не зависит от нового остатка, долга или состояния брони.
+    existing = Reservation.objects.select_related("initial_product_item").filter(pk=request_id).first()
+    if existing:
+        if (existing.customer_account_id == account.pk and existing.pickup_point_id == pickup_point_id
+                and existing.initial_product_item.product_id == product_id):
+            return existing
+        raise ReservationConflict("UUID запроса уже использован.")
+
+    _check_booking_eligibility(account.pk)
+    item = available_items(product_id, pickup_point_id).select_for_update().first()
+    if item is None:
+        raise ReservationConflict("В этом пункте выдачи нет свободных экземпляров.")
+
+    now = timezone.now()
+    reservation = Reservation(
+        id=request_id, customer_account=account, pickup_point_id=pickup_point_id,
+        initial_product_item=item, assigned_product_item=item, status=Reservation.Status.ACTIVE,
+        created_at=now, expires_at=now + RESERVATION_DURATION,
+    )
+    assignment = ReservationItemAssignment(
+        reservation=reservation, product_item=item, sequence_no=1, assigned_at=now,
+    )
     try:
-        with transaction.atomic():
-            # Serialize retries by the same account and pin its role and active flag.
-            account = (
-                Account.objects.select_for_update(no_key=True)
-                .filter(
-                    pk=customer_account_id,
-                    is_active=True,
-                    account_type=Account.AccountType.CUSTOMER,
-                )
-                .first()
-            )
-            if account is None:
-                raise PermissionDenied(
-                    "Для бронирования нужен активный аккаунт клиента."
-                )
-
-            _validate_target(Product, product_id, "product_id")
-            _validate_target(PickupPoint, pickup_point_id, "pickup_point_id")
-            existing = (
-                Reservation.objects.select_related("initial_product_item")
-                .filter(
-                    pk=request_id,
-                )
-                .first()
-            )
-            if existing is not None:
-                if (
-                    existing.customer_account_id == account.pk
-                    and existing.pickup_point_id == pickup_point_id
-                    and existing.initial_product_item.product_id == product_id
-                ):
-                    return existing
-                raise ReservationConflict("UUID запроса уже использован.")
-
-            # Debt changes and payment-method setup use the same account lock.
-            _check_booking_eligibility(account.pk)
-
-            open_assignments = ReservationItemAssignment.objects.filter(
-                product_item_id=models.OuterRef("pk"),
-                released_at__isnull=True,
-            )
-            item = (
-                ProductItem.objects.select_for_update()
-                .filter(
-                    ~models.Exists(open_assignments),
-                    ~models.Exists(_active_rentals_for_item(models.OuterRef("pk"))),
-                    product_id=product_id,
-                    pickup_point_id=pickup_point_id,
-                    status=ProductItem.Status.AVAILABLE,
-                )
-                .order_by("pk")
-                .first()
-            )
-            if item is None:
-                raise ReservationConflict(
-                    "В этом пункте выдачи нет свободных экземпляров."
-                )
-
-            now = timezone.now()
-            reservation = Reservation(
-                id=request_id,
-                customer_account=account,
-                pickup_point_id=pickup_point_id,
-                initial_product_item=item,
-                assigned_product_item=item,
-                status=Reservation.Status.ACTIVE,
-                created_at=now,
-                expires_at=now + RESERVATION_DURATION,
-            )
-            assignment = ReservationItemAssignment(
-                reservation=reservation,
-                product_item=item,
-                sequence_no=1,
-                assigned_at=now,
-            )
-            # These models allow writes only through services like this one.
-            models.Model.save(reservation, force_insert=True)
-            models.Model.save(assignment, force_insert=True)
-            _set_item_status(item, ProductItem.Status.RESERVED, now)
-
-            create_notification(
-                account_id=account.pk,
-                notification_type=Notification.Type.RESERVATION_CONFIRMED,
-                title="Reservation confirmed",
-                message="Your reservation has been successfully created.",
-                event_key=f"reservation:{reservation.pk}:confirmed",
-                related_object_type="reservation",
-                related_object_id=reservation.pk,
-            )
-            return reservation
+        models.Model.save(reservation, force_insert=True)
+        models.Model.save(assignment, force_insert=True)
     except IntegrityError as error:
-        constraint = getattr(
-            getattr(error.__cause__, "diag", None), "constraint_name", None
-        )
+        constraint = getattr(getattr(error.__cause__, "diag", None), "constraint_name", None)
         if constraint == "product_item_one_open_assignment":
-            raise ReservationConflict(
-                "Экземпляр уже закреплён за другой бронью."
-            ) from error
+            raise ReservationConflict("Экземпляр уже закреплён за другой бронью.") from error
         if constraint == "reservation_pkey":
             raise ReservationConflict("UUID запроса уже использован.") from error
         raise
+    _set_item_status(item, ProductItem.Status.RESERVED, now)
+    create_notification(
+        account_id=account.pk, notification_type=Notification.Type.RESERVATION_CONFIRMED,
+        title="Reservation confirmed", message="Your reservation has been successfully created.",
+        event_key=f"reservation:{reservation.pk}:confirmed",
+        related_object_type="reservation", related_object_id=reservation.pk,
+    )
+    return reservation
 
 
 def is_reservation_active(
@@ -233,8 +159,6 @@ def _close_reservation(reservation_id, *, expired):
     if candidate is None:
         return False
     item_id = candidate["assigned_product_item_id"]
-    if not expired and item_id is None:
-        raise ValidationError("У бронирования отсутствует назначенный экземпляр.")
 
     # Other assignment writers acquire their locks in the same order.
     item = ProductItem.objects.select_for_update().filter(pk=item_id).first()
@@ -242,34 +166,22 @@ def _close_reservation(reservation_id, *, expired):
     now = timezone.now()
     if reservation.status != Reservation.Status.ACTIVE:
         return False
-    before_deadline = is_reservation_active(reservation, at=now)
-    if expired and before_deadline:
+    if expired and reservation.expires_at > now:
         return False
-    if not expired and not before_deadline:
+    if not expired and reservation.expires_at <= now:
         raise ReservationConflict("Срок бронирования истёк.")
 
     if item is None or reservation.assigned_product_item_id != item.pk:
-        if expired:
-            raise ValidationError("Не удалось подтвердить назначенный экземпляр.")
-        raise ValidationError("Состояние экземпляра не позволяет отменить бронирование.")
+        raise ValidationError("Не удалось подтвердить назначенный экземпляр.")
 
     assignment = ReservationItemAssignment.objects.select_for_update().filter(
         reservation=reservation, product_item=item, released_at__isnull=True,
     ).first()
-    if (
-        item.pickup_point_id != reservation.pickup_point_id
-        or item.status not in {ProductItem.Status.RESERVED, ProductItem.Status.UNAVAILABLE}
-        or _active_rentals_for_item(item.pk).exists()
-    ):
-        raise ValidationError(
-            "Состояние экземпляра или назначения расходится с бронью."
-            if expired else "Состояние экземпляра не позволяет отменить бронирование."
-        )
-    if assignment is None or (expired and assignment.assigned_at > now):
-        raise ValidationError(
-            "Состояние экземпляра или назначения расходится с бронью."
-            if expired else "Не найдена активная запись назначения экземпляра."
-        )
+    if (not assignment or assignment.assigned_at > now
+            or item.pickup_point_id != reservation.pickup_point_id
+            or item.status not in {ProductItem.Status.RESERVED, ProductItem.Status.UNAVAILABLE}
+            or Rental.objects.filter(product_item=item, status=Rental.Status.ACTIVE).exists()):
+        raise ValidationError("Состояние экземпляра или назначения расходится с бронью.")
 
     assignment.released_at = now
     models.Model.save(assignment, update_fields=("released_at",))

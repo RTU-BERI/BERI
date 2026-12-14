@@ -4,28 +4,25 @@ from rest_framework import serializers
 from .models import Inspection, InspectionProblem, Rental
 
 
-class ProblemInputSerializer(serializers.Serializer):
+class StrictInput(serializers.Serializer):
+    def to_internal_value(self, data):
+        if isinstance(data, dict) and set(data) - set(self.fields):
+            raise serializers.ValidationError({"non_field_errors": ["Неизвестные или серверные поля запроса."]})
+        return super().to_internal_value(data)
+
+
+class ProblemInputSerializer(StrictInput):
     problem_type = serializers.ChoiceField(choices=InspectionProblem.Type.choices)
     description = serializers.CharField(trim_whitespace=False)
     product_component_id = serializers.IntegerField(min_value=1, max_value=2**63-1, allow_null=True, required=False)
     missing_quantity = serializers.IntegerField(min_value=1, max_value=2**31-1, allow_null=True, required=False)
 
-    def to_internal_value(self, data):
-        if isinstance(data, dict) and set(data) - set(self.fields):
-            raise serializers.ValidationError({"non_field_errors": ["Неизвестные поля запроса."]})
-        return super().to_internal_value(data)
 
-
-class InspectionObservationSerializer(serializers.Serializer):
+class InspectionObservationSerializer(StrictInput):
     condition_ok = serializers.BooleanField()
     completeness_ok = serializers.BooleanField()
     comment = serializers.CharField(required=False, allow_null=True, allow_blank=True, trim_whitespace=False)
     problems = ProblemInputSerializer(many=True, required=False)
-
-    def to_internal_value(self, data):
-        if isinstance(data, dict) and set(data) - set(self.fields):
-            raise serializers.ValidationError({"non_field_errors": ["Неизвестные или серверные поля запроса."]})
-        return super().to_internal_value(data)
 
 
 class InspectionInputSerializer(InspectionObservationSerializer):
@@ -62,20 +59,11 @@ class InspectionSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
-# Принимает назначение, которое сотрудник видел при подготовке выдачи.
-class RentalStartInputSerializer(serializers.Serializer):
+class RentalStartInputSerializer(StrictInput):
     expected_assignment_id = serializers.IntegerField(min_value=1, max_value=2**63-1)
 
-    # Не позволяет незаметно передать серверные поля вместо одного ID.
-    def to_internal_value(self, data):
-        if isinstance(data, dict) and set(data) - set(self.fields):
-            raise serializers.ValidationError({"non_field_errors": ["Неизвестные или серверные поля запроса."]})
-        return super().to_internal_value(data)
 
-
-# Возвращает только договорённые данные аренды, без платёжных идентификаторов.
 class RentalSerializer(serializers.ModelSerializer):
-    # Задаёт явный неизменяемый контракт ответа.
     class Meta:
         model = Rental
         fields = ("id", "reservation_id", "product_item_id", "status", "started_at",
