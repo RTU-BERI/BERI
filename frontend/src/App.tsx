@@ -1,3 +1,4 @@
+import {CustomerAccess} from './features/auth/CustomerAccess';
 import {PaymentMethodsPage} from './features/payment-methods/PaymentMethodsPage';
 import {EmployeePage} from './features/employee/EmployeePage';
 import {Link, Navigate, NavLink, Outlet, Route, Routes} from 'react-router-dom';
@@ -45,18 +46,16 @@ export function App() {
   useEffect(() => {clearReservationOperations(); clearDebtOperations();}, [auth.user?.id]);
   return <><header><Link className="brand" to="/catalog">БЕРИ<span>на время</span></Link>
     <nav aria-label="Основная навигация"><NavLink to="/catalog">Каталог</NavLink>{customerId && <>
-  <NavLink to="/my-reservations">Мои бронирования</NavLink>
-  <NavLink to="/my-rentals">Мои аренды</NavLink>
-  <NavLink to="/payment-methods">Способы оплаты</NavLink>
-  <NavLink to="/notifications">
-    Уведомления
-    {unreadCount > 0 && (
-      <span className="notification-badge">
-        {unreadCount > 99 ? '99+' : unreadCount}
-      </span>
-    )}
-  </NavLink>
-</>}<NavLink to="/login">{auth.authenticated ? 'Мой аккаунт' : 'Войти'}</NavLink>{!auth.authenticated && <NavLink to="/register">Регистрация</NavLink>}</nav>
+        <NavLink to="/my-reservations">Мои бронирования</NavLink>
+        <NavLink to="/my-rentals">Мои аренды</NavLink>
+        <NavLink to="/payment-methods">Способы оплаты</NavLink>
+        <NavLink to="/notifications">Уведомления
+          {unreadCount > 0 && <span className="notification-badge">{unreadCount > 99 ? '99+' : unreadCount}</span>}
+        </NavLink>
+      </>}
+      <NavLink to="/login">{auth.authenticated ? 'Мой аккаунт' : 'Войти'}</NavLink>
+      {!auth.authenticated && <NavLink to="/register">Регистрация</NavLink>}
+    </nav>
     <span className="demo-tag">Локальная демонстрация</span></header>
     {auth.authenticated && auth.user?.account_type === 'employee' && <nav className="employee-entry" aria-label="Рабочее место"><NavLink to="/employee/reservations">Выдача товаров →</NavLink>{' · '}<NavLink to="/employee/rentals">Возврат товаров →</NavLink></nav>}
     <Routes>
@@ -64,10 +63,12 @@ export function App() {
       <Route path="/employee/rentals/*" element={<EmployeePage section="return"/>}/>
       <Route path="/catalog" element={<CatalogPage/>}/>
       <Route path="/products/:id" element={<ProductPage/>}/>
-      <Route path="/my-reservations" element={<MyReservationsPage/>}/>
-      <Route path="/payment-methods" element={<PaymentMethodsPage/>}/>
-      <Route path="/my-rentals" element={<MyRentalsPage/>}/>
-      <Route path="/notifications" element={<NotificationsPage/>}/>
+      <Route element={<CustomerAccess><Outlet key={customerId}/></CustomerAccess>}>
+        <Route path="/my-reservations" element={<MyReservationsPage/>}/>
+        <Route path="/payment-methods" element={<PaymentMethodsPage/>}/>
+        <Route path="/my-rentals" element={<MyRentalsPage/>}/>
+        <Route path="/notifications" element={<NotificationsPage/>}/>
+      </Route>
       <Route element={<AuthLayout/>}><Route path="/login" element={<LoginPage/>}/><Route path="/register" element={<LoginPage key="register" register/>}/></Route>
       <Route path="*" element={<Navigate to="/catalog" replace/>}/>
     </Routes>

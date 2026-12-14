@@ -1,10 +1,8 @@
 import {useLoad} from '../../shared/useLoad';
-import {CustomerAccess} from '../auth/CustomerAccess';
-import {useAuth} from '../auth/AuthProvider';
 import {getNotifications, markNotificationRead} from './api';
 import './notifications.css';
 
-function NotificationList() {
+export function NotificationsPage() {
   const {data: rows, setData: setRows, error, setError, refresh} =
     useLoad(getNotifications, () => 'Не удалось загрузить уведомления.');
 
@@ -17,7 +15,8 @@ function NotificationList() {
       setError('Не удалось отметить уведомление. Обновите список.');
     }
   }
-  return <>
+  return <main className="notifications-page">
+
     <div className="notifications-heading"><h1>Уведомления</h1>
       <span>Непрочитано: {rows?.filter(row => !row.is_read).length ?? '—'}</span>
     </div>
@@ -32,12 +31,5 @@ function NotificationList() {
       </div>
       {!row.is_read && <button onClick={() => void read(row.id)}>Отметить прочитанным</button>}
     </article>)}</div>
-  </>;
-}
-
-export function NotificationsPage() {
-  const auth = useAuth();
-  return <main className="notifications-page">
-    <CustomerAccess><NotificationList key={auth.user?.id}/></CustomerAccess>
   </main>;
 }

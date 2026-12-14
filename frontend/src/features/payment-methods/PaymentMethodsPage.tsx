@@ -1,13 +1,11 @@
 import {useLoad} from '../../shared/useLoad';
 import {useState} from 'react';
-import {useAuth} from '../auth/AuthProvider';
-import {CustomerAccess} from '../auth/CustomerAccess';
 import {api, ApiError} from '../../shared/api/client';
 
 type Method = {id: string; brand: string | null; last4: string | null;
   is_default: boolean; status: 'active' | 'inactive'; verification_status: string};
 
-function Methods() {
+export function PaymentMethodsPage() {
   const {data: methods, loading, refresh, error: loadError} = useLoad(
     () => api<Method[]>('/api/payment-methods/'), () => 'Не удалось загрузить способы оплаты.',
   );
@@ -25,7 +23,8 @@ function Methods() {
         ? cause.message : 'Результат операции неизвестен. Обновите список перед повтором.');
     } finally {setBusy(false); void refresh();}
   }
-  return <>
+  return <main className="rentals-page"><section><h1>Способы оплаты</h1>
+
     <p>Только учебные средства и sandbox-оплата. Настоящие данные карты не вводятся.</p>
     {(error || loadError) && <p role="alert">{error || loadError}</p>}{notice && <p role="status">{notice}</p>}
     {loading && <p role="status">Загрузка способов оплаты…</p>}
@@ -44,12 +43,5 @@ function Methods() {
           onClick={() => void change(`${method.id}/deactivate/`)}>Отключить</button>
       </>}
     </article>)}
-  </>;
-}
-
-export function PaymentMethodsPage() {
-  const auth = useAuth();
-  return <main className="rentals-page"><section><h1>Способы оплаты</h1>
-    <CustomerAccess><Methods key={auth.user?.id}/></CustomerAccess>
   </section></main>;
 }

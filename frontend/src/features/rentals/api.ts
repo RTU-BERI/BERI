@@ -1,12 +1,8 @@
-import {api, ApiError} from '../../shared/api/client';
+import {api, ApiError, date, record, uuid} from '../../shared/api/client';
 import type {Debt, PaymentStatus, Rental, Settlement} from './types';
 import type {ApiMetadata} from '../../shared/api/client';
 import {clockFrom} from '../reservations/api';
 
-const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-const uuid = (value: unknown): value is string => typeof value === 'string' && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(value);
-const date = (value: unknown): value is string => typeof value === 'string'
-  && /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
 const amount = (value: unknown): value is string => typeof value === 'string'
   && /^(?:0|[1-9]\d{0,9})\.\d{2}$/.test(value) && /[1-9]/.test(value);
 const paymentStatus = (value: unknown): value is PaymentStatus => value === 'pending' || value === 'succeeded' || value === 'failed';

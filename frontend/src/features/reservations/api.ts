@@ -1,19 +1,16 @@
-import {api, ApiError} from '../../shared/api/client';
+import {api, ApiError, record, date, uuid} from '../../shared/api/client';
 import type {ApiMetadata} from '../../shared/api/client';
 import type {Clock, CreateReservationInput, Reservation, ReservationResult} from './types';
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isId = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
-const isUuid = (value: unknown) => typeof value === 'string' && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(value);
-const isDate = (value: unknown) => typeof value === 'string' && /(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
-const nullableDate = (value: unknown) => value === null || isDate(value);
+const nullableDate = (value: unknown) => value === null || date(value);
 
 function contractError(): never {throw new ApiError('invalid_reservation_response', 'Сервер вернул неожиданный формат бронирования. Повторите проверку.');}
 function parseReservation(value: unknown): Reservation {
-  if (!isRecord(value) || !isUuid(value.id) || !isId(value.product_id) || !isId(value.pickup_point_id)
+  if (!record(value) || !uuid(value.id) || !isId(value.product_id) || !isId(value.pickup_point_id)
     || !(value.assigned_product_item_id === null || isId(value.assigned_product_item_id))
     || !['active', 'cancelled', 'expired', 'fulfilled'].includes(String(value.status))
-    || !isDate(value.created_at) || !isDate(value.expires_at)
+    || !date(value.created_at) || !date(value.expires_at)
     || !nullableDate(value.cancelled_at) || !nullableDate(value.completed_at)) contractError();
   // Deliberately discard customer_phone and any other fields the UI does not need.
   return {id: value.id as string, product_id: value.product_id as number, pickup_point_id: value.pickup_point_id as number,

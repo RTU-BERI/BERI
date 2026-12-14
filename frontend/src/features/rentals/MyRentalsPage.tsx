@@ -1,21 +1,20 @@
 import {Link} from 'react-router-dom';
 import {useState} from 'react';
 import {useLoad} from '../../shared/useLoad';
-import {useAuth} from '../auth/AuthProvider';
-import {CustomerAccess} from '../auth/CustomerAccess';
 import {useReferences} from '../catalog/api';
 import {debtError, getDebts, getRentals} from './api';
 import {DebtCard} from './DebtCard';
 import {RentalCard} from './RentalCard';
 import './rentals.css';
 
-function CustomerRentals() {
+export function MyRentalsPage() {
   const {products, points} = useReferences();
   const {data, loading, error, refresh} = useLoad(getRentals, () => 'Не удалось загрузить аренды.');
   const debts = useLoad(getDebts, debtError);
   const [busy, setBusy] = useState(false);
   const groups = [{status: 'active', title: 'Активные аренды'}, {status: 'completed', title: 'История аренд'}] as const;
-  return <><section className="rental-history" aria-label="Ваши аренды">
+  return <main className="rentals-page"><div className="rentals-heading"><p className="eyebrow">ВАШИ ВЕЩИ НА ВРЕМЯ</p><h1>Мои аренды</h1></div>
+  <section className="rental-history" aria-label="Ваши аренды">
     {loading && <p className="feedback" role="status">Загрузка аренд…</p>}
     {error && <p className="feedback error" role="alert">{error}</p>}
     {data?.rentals.length === 0 && <div className="catalog-state"><h2>У вас пока нет аренд</h2><p>Аренда начинается после выдачи товара.</p><Link to="/my-reservations">Мои бронирования</Link></div>}
@@ -41,14 +40,5 @@ function CustomerRentals() {
       listRefreshing={debts.loading || busy} onBusy={setBusy} onVerified={refresh}/>)}
     <button className="secondary-button" disabled={debts.loading || busy}
       onClick={debts.refresh}>Обновить список долгов</button>
-  </section></>;
-}
-
-export function MyRentalsPage() {
-  const auth = useAuth();
-  return <main className="rentals-page"><div className="rentals-heading">
-    <p className="eyebrow">ВАШИ ВЕЩИ НА ВРЕМЯ</p><h1>Мои аренды</h1><p>Аренды, тестовая оплата и задолженность.</p>
-  </div>
-    <CustomerAccess><CustomerRentals key={auth.user?.id}/></CustomerAccess>
-  </main>;
+  </section></main>;
 }

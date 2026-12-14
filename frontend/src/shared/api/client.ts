@@ -15,6 +15,10 @@ export function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+export const uuid = (value: unknown): value is string => typeof value === 'string' && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(value);
+export const date = (value: unknown): value is string => typeof value === 'string'
+  && /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
+
 function fieldErrors(value: unknown): FieldErrors {
   if (!record(value)) return {};
   return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string[]] =>
@@ -26,7 +30,7 @@ export async function api<T>(path: string, method = 'GET', body?: unknown,
   onResponse?: (metadata: ApiMetadata) => void): Promise<T> {
   if (!path.startsWith('/api/')) throw new Error('Only same-origin /api/ paths are supported');
   const unsafe = !['GET', 'HEAD', 'OPTIONS'].includes(method);
-  if (unsafe && !csrfCookie()) await ensureCsrf();
+  if (unsafe && (!csrfCookie() || path.startsWith('/api/auth/'))) await ensureCsrf();
   const headers: Record<string, string> = {'Accept': 'application/json'};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (unsafe) headers['X-CSRFToken'] = csrfCookie() ?? '';

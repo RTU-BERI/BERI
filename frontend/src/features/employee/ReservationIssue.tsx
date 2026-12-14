@@ -10,31 +10,33 @@ export function ReservationIssue({reservationId}: {reservationId: string}) {
   const [busy, setBusy] = useState(false);
   const [rental, setRental] = useState<Rental>();
   const [result, setResult] = useState('healthy');
-  const [conditionChecked, setConditionChecked] = useState(false);
-  const [completenessChecked, setCompletenessChecked] = useState(false);
-  const [handoverConfirmed, setHandoverConfirmed] = useState(false);
-  const [comment, setComment] = useState('');
-  const [description, setDescription] = useState('');
-  const [reason, setReason] = useState('');
-  const [problemType, setProblemType] = useState<ProblemType>('damage');
-  const [cancelIfUnavailable, setCancelIfUnavailable] = useState(false);
+  const [invalid, setInvalid] = useState(false);
+  const [decision, setDecision] = useState<'replace' | 'cancel' | 'decline'>('replace');
 
   const assignmentId = history?.expected_assignment_id;
   const currentInspection = history?.inspections.find(row => row.product_item_id === history.assigned_product_item_id);
   const healthy = currentInspection?.condition_ok && currentInspection.completeness_ok && currentInspection.problems.length === 0;
   const canAct = history?.reservation_status === 'active' && assignmentId != null && !error && !loading && !busy;
 
-  async function perform(operation: 'inspect' | 'replace' | 'issue') {
+  async function perform(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     if (!canAct || assignmentId == null) return;
+    const form = new FormData(event.currentTarget);
+    setInvalid(false);
     setBusy(true);
     try {
-      if (operation === 'issue') {
+      if (healthy) {
         setRental(await issueItem(reservationId, assignmentId));
       } else {
-        const defect = operation === 'replace' ? {
-          type: problemType, description: description.trim(), reason: reason.trim(), cancel: cancelIfUnavailable,
+        const defect = result === 'problem' ? {
+          type: form.get('type') as ProblemType, description: String(form.get('description')).trim(),
+          reason: String(form.get('reason')).trim(), decision,
         } : undefined;
-        await inspect(reservationId, assignmentId, comment, defect);
+        if (defect && (!defect.description || !defect.reason)) {
+          setInvalid(true);
+          return;
+        }
+        await inspect(reservationId, assignmentId, String(form.get('comment')), defect);
       }
       await load();
     } catch (cause) {
@@ -45,21 +47,10 @@ export function ReservationIssue({reservationId}: {reservationId: string}) {
   }
 
   function load() {
-    setConditionChecked(false);
-    setCompletenessChecked(false);
-    setHandoverConfirmed(false);
-    setCancelIfUnavailable(false);
+    setInvalid(false);
     setResult('healthy');
-    setProblemType('damage');
-    setDescription('');
-    setReason('');
-    setComment('');
+    setDecision('replace');
     return refresh();
-  }
-
-  function submitReplacement(event: FormEvent) {
-    event.preventDefault();
-    if (description.trim() && reason.trim() && completenessChecked) void perform('replace');
   }
 
   return <>
@@ -79,32 +70,40 @@ export function ReservationIssue({reservationId}: {reservationId: string}) {
       {history.reservation_status === 'expired' && <p role="status">Срок бронирования истёк.</p>}
       {history.reservation_status === 'active' && <section className="employee-panel">
         <h2>Проверка текущего экземпляра</h2>
-        {currentInspection ? <p>{healthy ? 'Положительный осмотр текущего экземпляра сохранён.' : 'Осмотр уже сохранён. Проверьте историю.'}</p>
-          : <fieldset disabled={!canAct}>
-            <label>Комментарий к осмотру<textarea value={comment} onChange={event => setComment(event.target.value)}/></label>
-            <label className="employee-check"><input type="checkbox" checked={completenessChecked} onChange={event => setCompletenessChecked(event.target.checked)}/>Комплектность проверена и соответствует</label>
-            <label className="employee-check"><input type="radio" name="inspection-result" checked={result === 'healthy'} onChange={() => setResult('healthy')}/>Положительный осмотр</label>
-            <label className="employee-check"><input type="radio" name="inspection-result" checked={result === 'problem'} onChange={() => setResult('problem')}/>Обнаружена проблема состояния</label>
-            {result === 'healthy' ? <>
-            <label className="employee-check"><input type="checkbox" checked={conditionChecked} onChange={event => setConditionChecked(event.target.checked)}/>Состояние проверено, проблем нет</label>
-            <button disabled={!conditionChecked || !completenessChecked} onClick={() => void perform('inspect')}>Сохранить положительный осмотр</button>
-            </> : <form className="employee-replacement" onSubmit={submitReplacement}>
-              <h3>Обнаружена проблема состояния</h3>
-              <label>Тип проблемы<select value={problemType} onChange={event => setProblemType(event.target.value as ProblemType)}>
-                <option value="damage">Повреждение</option><option value="malfunction">Неисправность</option><option value="other">Другая проблема состояния</option>
-              </select></label>
-              <label>Описание проблемы<textarea required value={description} onChange={event => setDescription(event.target.value)}/></label>
-              <label>Причина замены (до 30 символов)<input required maxLength={30} value={reason} onChange={event => setReason(event.target.value)}/></label>
-              <p>Сервер подберёт свободный экземпляр того же товара в вашем пункте выдачи.</p>
-              <label className="employee-check"><input type="checkbox" checked={cancelIfUnavailable} onChange={event => setCancelIfUnavailable(event.target.checked)}/>Если свободной замены нет, отменить бронь с причиной «Нет свободной замены»</label>
-              <p className="employee-help">Если согласие на отмену не отмечено, отсутствие замены приведёт к отказу без сохранения проблемного осмотра. После успешной замены осмотрите новый экземпляр.</p>
-              <button disabled={!completenessChecked || !description.trim() || !reason.trim()} type="submit">Зафиксировать проблему и заменить</button>
-            </form>}
+        <form onSubmit={perform}>
+          {currentInspection ? <p>{healthy ? 'Положительный осмотр текущего экземпляра сохранён.' : 'Осмотр уже сохранён. Проверьте историю.'}</p>
+            : <fieldset disabled={!canAct}>
+              <label>Комментарий к осмотру<textarea name="comment"/></label>
+              <label className="employee-check"><input type="checkbox" required/>Комплектность проверена и соответствует</label>
+              <label className="employee-check"><input type="radio" name="inspection-result" checked={result === 'healthy'} onChange={() => setResult('healthy')}/>Положительный осмотр</label>
+              <label className="employee-check"><input type="radio" name="inspection-result" checked={result === 'problem'} onChange={() => setResult('problem')}/>Обнаружена проблема состояния</label>
+              {result === 'healthy' ? <>
+              <label className="employee-check"><input type="checkbox" required/>Состояние проверено, проблем нет</label>
+              <button type="submit">Сохранить положительный осмотр</button>
+              </> : <div className="employee-replacement">
+                <h3>Обнаружена проблема состояния</h3>
+                <label>Тип проблемы<select name="type">
+                  <option value="damage">Повреждение</option><option value="malfunction">Неисправность</option><option value="other">Другая проблема состояния</option>
+                </select></label>
+                <label>Описание проблемы<textarea required name="description"/></label>
+                <label>Причина замены (до 30 символов)<input required maxLength={30} name="reason"/></label>
+                {invalid && <p role="alert">Заполните описание проблемы и причину.</p>}
+                <label>Решение клиента
+                  <select value={decision} onChange={event => setDecision(event.target.value as typeof decision)}>
+                    <option value="replace">Заменить в этом ПВ, сохранить бронь при отсутствии замены</option>
+                    <option value="cancel">Заменить или отменить бронь, если замены нет</option>
+                    <option value="decline">Клиент отказался от замены, отменить бронь</option>
+                  </select>
+                </label>
+                <button type="submit">{decision === 'decline' ? 'Подтвердить отказ и отменить бронь'
+                  : 'Зафиксировать проблему и заменить'}</button>
+              </div>}
+            </fieldset>}
+          {healthy && <fieldset disabled={!canAct} className="employee-handover">
+            <label className="employee-check"><input type="checkbox" required/>Подтверждаю фактическую передачу товара клиенту</label>
+            <button type="submit">Подтвердить выдачу</button>
           </fieldset>}
-        {healthy && <fieldset disabled={!canAct} className="employee-handover">
-          <label className="employee-check"><input type="checkbox" checked={handoverConfirmed} onChange={event => setHandoverConfirmed(event.target.checked)}/>Подтверждаю фактическую передачу товара клиенту</label>
-          <button disabled={!handoverConfirmed} onClick={() => void perform('issue')}>Подтвердить выдачу</button>
-        </fieldset>}
+        </form>
       </section>}
       <section className="employee-panel"><h2>История осмотров</h2>
         {history.inspections.length === 0 ? <p>Осмотров пока нет.</p> : <ol className="employee-history">{history.inspections.map(row => <li key={row.id}>

@@ -38,8 +38,9 @@ export function AuthProvider({children}: {children: ReactNode}) {
     actionPending.current = true;
     const id = ++generation.current;
     try {
-      const next = input ? await api<Session>('/api/auth/login/', 'POST', input)
-        : await api<void>('/api/auth/logout/', 'POST', {}).then(() => anonymous);
+      let next = anonymous;
+      if (input) next = await api<Session>('/api/auth/login/', 'POST', input);
+      else await api<void>('/api/auth/logout/', 'POST', {});
       if (id === generation.current) {
         accept(next);
         setNotice(null);
@@ -48,7 +49,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
       actionPending.current = false;
     }
   }
-  return <Context.Provider value={{...session ?? anonymous, status, loadError, notice, refresh,
+  return <Context.Provider value={{...(session ?? anonymous), status, loadError, notice, refresh,
     login: change, logout: () => change()}}>{children}</Context.Provider>;
 }
 export function useAuth() {const value = useContext(Context); if (!value) throw new Error('useAuth requires AuthProvider'); return value;}

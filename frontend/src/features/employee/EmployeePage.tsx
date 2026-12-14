@@ -35,7 +35,7 @@ export function EmployeePage({section = 'issue'}: {section?: 'issue' | 'return'}
   const auth = useAuth();
   return <main className="employee-page">
     <p className="eyebrow">РАБОЧЕЕ МЕСТО СОТРУДНИКА</p>
-    {auth.status === 'loading' ? <><p role="status">Проверяем сессию…</p>
+    {auth.status === 'loading' || auth.loadError ? <><p role="status">Проверяем сессию…</p>
       {auth.loadError && <><p role="alert">{auth.loadError}</p><button onClick={() => void auth.refresh()}>Повторить проверку</button></>}</>
       : !auth.authenticated ? <><h1>Войдите как сотрудник</h1><Link to="/login">Перейти ко входу</Link></>
       : auth.user?.account_type !== 'employee' ? <><h1>Доступ только сотрудникам</h1><p role="alert">Используйте учётную запись сотрудника пункта выдачи.</p></>

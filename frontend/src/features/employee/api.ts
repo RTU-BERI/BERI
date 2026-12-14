@@ -21,7 +21,11 @@ function reservationPath(reservationId: string) {
   return `/api/employee/reservations/${encodeURIComponent(reservationId)}/`;
 }
 
-export const getEmployeeReservations = () => api<Reservation[]>('/api/employee/reservations/');
+export async function getEmployeeReservations() {
+  const rows = await api<Reservation[]>('/api/employee/reservations/');
+  return rows.map(({id, product_id, pickup_point_id, status, expires_at}) =>
+    ({id, product_id, pickup_point_id, status, expires_at}));
+}
 
 export async function getInspections(reservationId: string): Promise<InspectionHistory> {
   const data = await api<InspectionHistory>(`${reservationPath(reservationId)}inspections/`);
@@ -32,12 +36,14 @@ export async function getInspections(reservationId: string): Promise<InspectionH
 }
 
 export function inspect(id: string, assignment: number, comment: string,
-                        defect?: {type: ProblemType; description: string; reason: string; cancel: boolean}) {
+                        defect?: {type: ProblemType; description: string; reason: string; decision: 'replace' | 'cancel' | 'decline'}) {
   const path = reservationPath(id) + (defect ? 'replace/' : 'inspections/');
   return api(path, 'POST', {
     expected_assignment_id: assignment, condition_ok: !defect, completeness_ok: true,
     comment: comment || null, reason: defect?.reason,
-    completion_reason: defect?.cancel ? 'Нет свободной замены' : undefined,
+    decline_replacement: defect?.decision === 'decline' || undefined,
+    completion_reason: defect?.decision === 'decline' ? 'Клиент отказался от замены'
+      : defect?.decision === 'cancel' ? 'Нет свободной замены' : undefined,
     problems: defect ? [{problem_type: defect.type, description: defect.description}] : [],
   });
 }
@@ -73,37 +79,22 @@ export function displayTime(value: string) {
 
 export type ReturnProblemType = ProblemType | 'missing_component';
 export type ReturnProblem = {
-  problem_type: ReturnProblemType;
-  description: string;
-  product_component_id?: number;
-  missing_quantity?: number;
+  problem_type: ReturnProblemType; description: string;
+  product_component_id?: number; missing_quantity?: number;
 };
 export type ReturnInput = {
-  condition_ok: boolean;
-  completeness_ok: boolean;
-  comment: string | null;
-  problems: ReturnProblem[];
+  condition_ok: boolean; completeness_ok: boolean; comment: string | null; problems: ReturnProblem[];
 };
-export type RentalSummary = {
-  id: string;
-  product_item_id: number;
-  product_name: string;
-  pickup_point_id: number;
-  status: 'active' | 'completed';
-  started_at: string;
+type RentalSummary = {
+  id: string; product_item_id: number; product_name: string; pickup_point_id: number;
+  status: 'active' | 'completed'; started_at: string;
 };
 export type ReturnResult = {
-  id: string;
-  product_item_id: number;
-  status: 'completed';
-  ended_at: string;
-  final_amount: string;
-  item_status: 'available' | 'unavailable';
+  id: string; product_item_id: number; status: 'completed'; ended_at: string;
+  final_amount: string; item_status: 'available' | 'unavailable';
   inspection: ReturnInput & {id: number; inspected_at: string};
 };
 export type RentalForReturn = RentalSummary & {
-  ended_at: string | null;
-  final_amount: string | null;
   components: {id: number; name: string; quantity: number}[];
   return_result: ReturnResult | null;
 };
