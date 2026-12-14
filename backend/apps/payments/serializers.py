@@ -5,7 +5,11 @@ from .models import Debt, Payment, PaymentMethod
 
 
 class DebtSerializer(serializers.ModelSerializer):
-    payment_status = serializers.CharField(read_only=True, allow_null=True)
+    payment_status = serializers.SerializerMethodField()
+
+    def get_payment_status(self, debt):
+        latest = debt.rental.payments.order_by("-created_at", "-pk").first()
+        return latest.status if latest else None
 
     class Meta:
         model = Debt

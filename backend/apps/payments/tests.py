@@ -1,17 +1,17 @@
 """Money state, safe recovery and payment-method ownership."""
 from io import StringIO
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 from uuid import uuid4
 
 from django.core.management import call_command
-from django.db import connection, transaction
+from django.db import transaction
 from django.test import TestCase, TransactionTestCase, override_settings
 
 from apps.rentals.models import Rental
 from apps.test_support import SANDBOX, PhysicalFlow, Shop, api, race
 
 from .models import Debt, Payment, PaymentMethod
-from .services import PaymentServiceError, manage_payment_method, settle_debt
+from .services import PaymentServiceError, manage_payment_method, resolve_pending, settle_debt
 
 
 @override_settings(**SANDBOX)
@@ -73,32 +73,30 @@ class ReturnBillingTests(PhysicalFlow, TransactionTestCase):
     def test_pending_is_not_debt_and_recovery_does_not_redispatch(self):
         rental = self.active_rental()
         self.return_item(rental)
-        with patch("apps.payments.services.get_payment_adapter") as adapter:
+        with patch("apps.payments.services._result") as adapter:
             call_command("process_initial_payments", stdout=StringIO())
             self.return_item(rental)
         adapter.assert_not_called()
         self.assertEqual(Payment.objects.get(rental=rental).status, "pending")
         self.assertFalse(Debt.objects.exists())
 
-    def test_unknown_adapter_outcome_leaves_committed_return_and_pending(self):
+        payment = Payment.objects.get(rental=rental)
+        resolve_pending(payment.pk, "failed")
+        self.assertEqual(Debt.objects.get(rental=rental).status, "open")
+        with self.assertRaises(Payment.DoesNotExist):
+            resolve_pending(payment.pk, "succeeded")
+        self.assertEqual(Payment.objects.get(rental=rental).status, "failed")
+
+    def test_local_failure_keeps_return_and_rolls_back_partial_payment(self):
         rental = self.active_rental()
-        adapter = Mock()
-        observed = []
-
-        def charge(**kwargs):
-            observed.append((connection.in_atomic_block, Rental.objects.get(pk=rental.pk).status))
-            raise TimeoutError("Synthetic lost reply")
-
-        adapter.charge.side_effect = charge
-        with patch("apps.payments.services.get_payment_adapter", return_value=adapter):
+        with patch("apps.payments.services.create_notification", side_effect=RuntimeError):
             self.return_item(rental)
-            call_command("process_initial_payments", stdout=StringIO())
-        adapter.charge.assert_called_once()
-        self.assertEqual(observed, [(False, "completed")])
         rental.refresh_from_db()
         self.assertEqual(rental.status, "completed")
-        self.assertEqual(Payment.objects.get(rental=rental).status, "pending")
+        self.assertFalse(Payment.objects.exists())
         self.assertFalse(Debt.objects.exists())
+        call_command("process_initial_payments", stdout=StringIO())
+        self.assertEqual(Payment.objects.get(rental=rental).status, "succeeded")
 
     def test_recovery_after_a_return_without_callback_charges_once(self):
         rental = self.active_rental()

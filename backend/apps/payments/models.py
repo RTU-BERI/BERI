@@ -1,31 +1,14 @@
-"""Saved provider identifiers and safe display metadata, without card data."""
-
-import re
 import uuid
-from datetime import datetime
 from decimal import Decimal
 
 from django.conf import settings
-from django.core.exceptions import ValidationError
 from django.db import models
-from django.utils import timezone
-
-from . import privacy
-from apps.model_writes import ServiceRecord, validate_times
 
 
-class FinancialRecord(ServiceRecord):
-    class Meta:
-        abstract = True
-
-    def full_clean(self, *args, **kwargs):
-        return privacy.safe_full_clean(self, *args, **kwargs)
-
-    def __str__(self):
-        return str(self.pk)
+_MAX_FINANCIAL_AMOUNT = Decimal("9999999999.99")
 
 
-class PaymentMethod(FinancialRecord):
+class PaymentMethod(models.Model):
     class Status(models.TextChoices):
         ACTIVE = "active", "Active"
         INACTIVE = "inactive", "Inactive"
@@ -111,43 +94,9 @@ class PaymentMethod(FinancialRecord):
             ),
         ]
 
-    def clean(self):
-        super().clean()
-        errors = {}
-        token = self.external_id
-        if not isinstance(token, str) or not token.strip() or len(token) > 255:
-            errors["external_id"] = ValidationError(
-                "Provide a non-empty opaque identifier of at most 255 characters.",
-                code="invalid_external_id",
-            )
-        if self.last4 is not None and (
-            not isinstance(self.last4, str)
-            or re.fullmatch(r"[0-9]{4}", self.last4) is None
-        ):
-            errors["last4"] = "Provide four ASCII digits or leave the field unset."
-        for field, maximum in (("expires_month", 12), ("expires_year", 9999)):
-            value = getattr(self, field)
-            if value is not None and (
-                not isinstance(value, int) or not 1 <= value <= maximum
-            ):
-                errors[field] = "Provide a value within the supported range."
-        if (self.expires_month is None) != (self.expires_year is None):
-            errors["expires_month"] = "Provide both expiration fields or neither."
-            errors["expires_year"] = "Provide both expiration fields or neither."
-        for field in ("created_at", "deactivated_at"):
-            value = getattr(self, field)
-            if value is not None and (
-                not isinstance(value, datetime) or timezone.is_naive(value)
-            ):
-                errors[field] = "Provide a timezone-aware timestamp."
-        if errors:
-            raise ValidationError(errors)
 
 
-_MAX_FINANCIAL_AMOUNT = Decimal("9999999999.99")
-
-
-class Payment(FinancialRecord):
+class Payment(models.Model):
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
         SUCCEEDED = "succeeded", "Succeeded"
@@ -201,19 +150,9 @@ class Payment(FinancialRecord):
             ),
         ]
 
-    def clean(self):
-        super().clean()
-        validate_times(self, "created_at", "resolved_at")
-        value = self.external_id
-        if value is not None and (
-            not isinstance(value, str) or not value.strip() or len(value) > 255
-        ):
-            raise ValidationError(
-                {"external_id": "Provide a nonblank opaque ID or leave it unset."}
-            )
 
 
-class Debt(FinancialRecord):
+class Debt(models.Model):
     class Status(models.TextChoices):
         OPEN = "open", "Open"
         PAID = "paid", "Paid"
@@ -246,7 +185,3 @@ class Debt(FinancialRecord):
                 name="debt_amount_positive_finite",
             ),
         ]
-
-    def clean(self):
-        super().clean()
-        validate_times(self, "created_at", "settled_at")

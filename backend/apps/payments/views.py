@@ -1,25 +1,30 @@
-"""Owned customer debts; trusted payment results have no public write endpoint."""
-
-from django.db.models import OuterRef, Subquery
-from django.shortcuts import get_object_or_404
+from django.db import IntegrityError, transaction
+from apps.accounts.models import Account
 from rest_framework.response import Response
 from rest_framework.viewsets import ReadOnlyModelViewSet
 
 from apps.accounts.permissions import ClientOwnedQuerysetMixin, IsClientOwner
-from .models import Debt, Payment, PaymentMethod
+from .models import Debt, PaymentMethod
 from .serializers import DebtSerializer, DebtSettlementSerializer, SettlementPaymentSerializer, PaymentMethodSerializer
 from .services import PaymentServiceError, manage_payment_method, settle_debt
 
 
-def latest_payment_status():
-    attempts = Payment.objects.filter(rental_id=OuterRef("rental_id")).order_by("-created_at", "-pk")
-    return Subquery(attempts.values("status")[:1])
-
-
-class DebtViewSet(ClientOwnedQuerysetMixin, ReadOnlyModelViewSet):
-    queryset = Debt.objects.annotate(payment_status=latest_payment_status()).order_by("-created_at", "pk")
-    serializer_class = DebtSerializer
+class FinancialHistory(ClientOwnedQuerysetMixin, ReadOnlyModelViewSet):
+    """Читаем несколько таблиц под той же блокировкой клиента, что и при оплате."""
     permission_classes = (IsClientOwner,)
+
+    @transaction.atomic
+    def dispatch(self, request, *args, **kwargs):
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_queryset(self):
+        Account.objects.select_for_update(no_key=True).get(pk=self.request.user.pk)
+        return super().get_queryset()
+
+
+class DebtViewSet(FinancialHistory):
+    queryset = Debt.objects.order_by("-created_at", "pk")
+    serializer_class = DebtSerializer
     owner_lookup = "rental__reservation__customer_account_id"
 
     def settle(self, request, pk=None):
@@ -31,23 +36,13 @@ class DebtViewSet(ClientOwnedQuerysetMixin, ReadOnlyModelViewSet):
                 customer_account_id=request.user.pk, debt_id=debt.pk,
                 **data.validated_data,
             )
-        except PaymentServiceError:
-            return Response({"detail": "Оплата не выполнена либо уже обрабатывается. Проверьте состояние долга."}, status=409)
-        except (RuntimeError, TimeoutError):
-            # The attempt remains pending; don't expose adapter internals or retry.
-            return Response({"detail": "Результат оплаты неизвестен. Обновите состояние долга."}, status=503)
-        # One SQL snapshot: a concurrently finalized retry must not report a
-        # paid debt together with its stale in-memory pending Payment.
-        payment = get_object_or_404(
-            Payment.objects.filter(rental__debt__in=self.get_queryset())
-            .select_related("rental__debt").annotate(latest_status=latest_payment_status()), pk=payment.pk,
-        )
-        current = payment.rental.debt
-        current.payment_status = payment.latest_status
+        except (PaymentServiceError, IntegrityError):
+            return Response({"detail": "Проверьте ключ и состояние долга."}, status=409)
+        debt.refresh_from_db()
         return Response({
-            "debt": DebtSerializer(current).data,
+            "debt": DebtSerializer(debt).data,
             "payment": SettlementPaymentSerializer(payment).data,
-        }, status=202 if payment.status == Payment.Status.PENDING else 200)
+        }, status=202 if payment.status == "pending" else 200)
 
 
 class PaymentMethodViewSet(ClientOwnedQuerysetMixin, ReadOnlyModelViewSet):

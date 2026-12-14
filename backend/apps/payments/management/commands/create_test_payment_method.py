@@ -7,7 +7,6 @@ from django.db import IntegrityError, transaction
 from apps.accounts.models import Account
 from apps.payments.models import PaymentMethod
 from apps.payments.services import _new_test_method
-from apps.payments.privacy import private_queries
 
 
 # Создаёт одно учебное средство, не изменяя существующий default клиента.
@@ -23,7 +22,7 @@ class Command(BaseCommand):
         if not settings.DEBUG:
             raise CommandError("Учебная команда доступна только при DEBUG=True.")
         try:
-            with transaction.atomic(), private_queries("default"):
+            with transaction.atomic():
                 customer = Account.objects.select_for_update(no_key=True).filter(
                     pk=options["customer_id"], account_type=Account.AccountType.CUSTOMER, is_active=True,
                 ).first()
