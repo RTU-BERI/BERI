@@ -1,21 +1,12 @@
-import {useEffect, useState} from 'react';
+import {useLoad} from '../../shared/useLoad';
 import {CustomerAccess} from '../auth/CustomerAccess';
 import {useAuth} from '../auth/AuthProvider';
 import {getNotifications, markNotificationRead} from './api';
-import type {Notification} from './api';
 import './notifications.css';
 
 function NotificationList() {
-  const [rows, setRows] = useState<Notification[]>();
-  const [error, setError] = useState('');
-  const [revision, setRevision] = useState(0);
-  useEffect(() => {
-    let active = true;
-    setError('');
-    getNotifications().then(data => {if (active) setRows(data);})
-      .catch(() => {if (active) setError('Не удалось загрузить уведомления.');});
-    return () => {active = false;};
-  }, [revision]);
+  const {data: rows, setData: setRows, error, setError, refresh} =
+    useLoad(getNotifications, () => 'Не удалось загрузить уведомления.');
 
   async function read(id: string) {
     try {
@@ -31,7 +22,7 @@ function NotificationList() {
       <span>Непрочитано: {rows?.filter(row => !row.is_read).length ?? '—'}</span>
     </div>
     {error && <p role="alert" className="notifications-error">{error}{' '}
-      <button onClick={() => setRevision(value => value + 1)}>Обновить список</button></p>}
+      <button onClick={refresh}>Обновить список</button></p>}
     {!rows && !error && <p role="status">Загрузка уведомлений…</p>}
     {rows?.length === 0 && <p className="notifications-empty">Уведомлений пока нет.</p>}
     <div className="notifications-list">{rows?.map(row => <article key={row.id}

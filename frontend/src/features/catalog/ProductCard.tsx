@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import {Link} from 'react-router-dom';
-import type {Product} from './types';
+import type {Product} from './api';
 
 export function ProductCard({product, categoryName}: {product: Product; categoryName: string}) {
   const [failedImage, setFailedImage] = useState<string | null>(null);

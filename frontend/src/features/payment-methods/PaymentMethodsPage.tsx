@@ -1,4 +1,5 @@
-import {useEffect, useState} from 'react';
+import {useLoad} from '../../shared/useLoad';
+import {useState} from 'react';
 import {useAuth} from '../auth/AuthProvider';
 import {CustomerAccess} from '../auth/CustomerAccess';
 import {api, ApiError} from '../../shared/api/client';
@@ -7,20 +8,12 @@ type Method = {id: string; brand: string | null; last4: string | null;
   is_default: boolean; status: 'active' | 'inactive'; verification_status: string};
 
 function Methods() {
-  const [methods, setMethods] = useState<Method[] | null>(null);
-  const [revision, setRevision] = useState(0);
+  const {data: methods, loading, refresh, error: loadError} = useLoad(
+    () => api<Method[]>('/api/payment-methods/'), () => 'Не удалось загрузить способы оплаты.',
+  );
   const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  useEffect(() => {
-    let current = true;
-    setLoading(true);
-    api<Method[]>('/api/payment-methods/').then(rows => {if (current) setMethods(rows);})
-      .catch(() => {if (current) setError('Не удалось загрузить способы оплаты.');})
-      .finally(() => {if (current) setLoading(false);});
-    return () => {current = false;};
-  }, [revision]);
 
   async function change(path: string) {
     setBusy(true); setError(''); setNotice('');
@@ -30,15 +23,15 @@ function Methods() {
     } catch (cause) {
       setError(cause instanceof ApiError && [400, 403, 404, 409].includes(cause.status)
         ? cause.message : 'Результат операции неизвестен. Обновите список перед повтором.');
-    } finally {setBusy(false); setRevision(value => value + 1);}
+    } finally {setBusy(false); void refresh();}
   }
   return <>
     <p>Только учебные средства и sandbox-оплата. Настоящие данные карты не вводятся.</p>
-    {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
+    {(error || loadError) && <p role="alert">{error || loadError}</p>}{notice && <p role="status">{notice}</p>}
     {loading && <p role="status">Загрузка способов оплаты…</p>}
-    <button disabled={busy || loading} onClick={() => void change('')}>Добавить тестовое средство</button>{' '}
+    <button disabled={busy || loading || !methods} onClick={() => void change('')}>Добавить тестовое средство</button>{' '}
     <button className="secondary-button" disabled={busy || loading}
-      onClick={() => {setError(''); setRevision(value => value + 1);}}>Обновить список</button>
+      onClick={() => {setError(''); void refresh();}}>Обновить список</button>
     {methods?.length === 0 && <p>Способы оплаты пока не подключены.</p>}
     {methods?.map(method => <article key={method.id} aria-label={`Способ оплаты ${method.id}`}>
       <h2>{method.brand ?? 'Платёжное средство'} {method.last4 ? `•••• ${method.last4}` : method.id.slice(0, 8)}</h2>

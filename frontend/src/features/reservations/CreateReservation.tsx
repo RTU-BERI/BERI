@@ -1,10 +1,10 @@
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {useEffect, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {ApiError} from '../../shared/api/client';
 import {useAuth} from '../auth/AuthProvider';
 import {ProductImage} from '../product/ProductImage';
 import {formatDecimal} from '../product/format';
-import type {PickupPoint, ProductDetail} from '../product/types';
+import type {PickupPoint, ProductDetail} from '../catalog/api';
 import {formatReservationDate, getReservations, reservationError} from './api';
 import {beginOperation, forgetOperation, getOperation, sendOperation} from './operations';
 import {CustomerAccess} from '../auth/CustomerAccess';
@@ -16,61 +16,50 @@ import './reservations.css';
 type Props = {product: ProductDetail; point?: PickupPoint; onCreated: () => void; onLock: (locked: boolean) => void};
 
 function CreationForm({product, point, onCreated, onLock, accountId}: Props & {accountId: string}) {
-  const auth = useAuth();
   const [operation, setOperation] = useState(() => getOperation(accountId));
-  const [result, setResult] = useState<ReservationResult | undefined>(() => operation?.result);
+  const [result, setResult] = useState<ReservationResult | undefined>(operation?.result);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{message: string; openDebt: boolean} | null>(null);
-  const [checkError, setCheckError] = useState<string | null>(null);
-  const pending = useRef(false);
-  const generation = useRef(0);
-  const checking = useRef(false);
-  useEffect(() => () => {++generation.current;}, []);
+  const [checkError, setCheckError] = useState('');
   useEffect(() => {onLock(busy); return () => onLock(false);}, [busy, onLock]);
 
-  const refreshResult = useCallback(async () => {
-    if (!result || checking.current) return;
-    checking.current = true;
-    const current = generation.current;
+  async function refreshResult() {
+    if (!result || !operation) return;
     try {
-      const data = await getReservations();
-      if (generation.current !== current) return;
-      const reservation = data.reservations.find(item => item.id === result.reservation.id);
-      if (!reservation) {setCheckError('Не удалось найти бронь в актуальном списке. Откройте «Мои бронирования».'); return;}
-      const next = {reservation, clock: data.clock};
-      if (operation) operation.result = next;
-      setResult(next); setCheckError(null);
-    } catch (e) {
-      if (generation.current !== current) return;
-      setCheckError(`Не удалось проверить статус. ${reservationError(e)}`);
-      if (e instanceof ApiError && [401, 403].includes(e.status)) void auth.refresh();
-    } finally {checking.current = false;}
-  }, [result, operation, auth.refresh]);
+      const {reservations, clock} = await getReservations();
+      const reservation = reservations.find(row => row.id === result.reservation.id);
+      if (!reservation) throw new Error();
+      if (getOperation(accountId) !== operation) return;
+      operation.result = {reservation, clock};
+      setResult(operation.result);
+      setCheckError('');
+    } catch {
+      setCheckError('Не удалось проверить статус. Откройте «Мои бронирования».');
+    }
+  }
 
   async function submit() {
-    if (pending.current || !point || !product.tariff) return;
-    const op = operation ?? beginOperation(accountId, product.id, point.id);
+    if (busy || !point || !product.tariff) return;
+    const op = beginOperation(accountId, product.id, point.id);
     if (op.input.product_id !== product.id || op.input.pickup_point_id !== point.id) return;
-    pending.current = true; setBusy(true); setError(null); setOperation(op);
-    const current = generation.current;
+    setBusy(true);
+    setError(null);
+    setOperation(op);
     try {
-      const next = await sendOperation(op);
-      if (generation.current !== current) return;
-      setResult(next); setConfirming(false); onCreated();
+      setResult(await sendOperation(op));
+      setConfirming(false);
+      onCreated();
     } catch (e) {
-      if (generation.current !== current) return;
-      setError({
-        message: reservationError(e),
-        openDebt: e instanceof ApiError && e.status === 409 && e.code === 'open_debt',
-      });
-      // A rejected HTTP operation is known not to have succeeded. Network/5xx/
-      // malformed successful responses stay unresolved and retain their UUID.
-      if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
-        forgetOperation(accountId); setOperation(undefined);
+      setError({message: reservationError(e), openDebt: e instanceof ApiError && e.code === 'open_debt'});
+      // Неизвестный результат оставляет тот же UUID для повтора.
+      if (e instanceof ApiError && e.status >= 400 && e.status < 500 && getOperation(accountId) === op) {
+        forgetOperation(accountId);
+        setOperation(undefined);
       }
-      if (e instanceof ApiError && [401, 403].includes(e.status)) void auth.refresh();
-    } finally {pending.current = false; if (generation.current === current) setBusy(false);}
+    } finally {
+      setBusy(false);
+    }
   }
 
   const sameTarget = !operation || operation.input.product_id === product.id && operation.input.pickup_point_id === point?.id;

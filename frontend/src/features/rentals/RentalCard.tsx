@@ -1,8 +1,8 @@
 import {useEffect, useState} from 'react';
 import {Link} from 'react-router-dom';
-import type {Product} from '../catalog/types';
+import type {Product} from '../catalog/api';
 import {ProductImage} from '../product/ProductImage';
-import type {PickupPoint} from '../product/types';
+import type {PickupPoint} from '../catalog/api';
 import {formatDecimal} from '../product/format';
 import {clockNow, formatReservationDate} from '../reservations/api';
 import type {Clock} from '../reservations/types';

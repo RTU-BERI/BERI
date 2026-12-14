@@ -1,15 +1,12 @@
-import {useCallback, useEffect, useState} from 'react';
+import {useState} from 'react';
 import {Link, useParams, useSearchParams} from 'react-router-dom';
+import {useLoad} from '../../shared/useLoad';
 import {ApiError} from '../../shared/api/client';
-import {getProduct} from './api';
+import {getProduct, getPickupPoints, getProductAvailability} from '../catalog/api';
 import {formatDecimal} from './format';
-import {PickupAvailability} from './PickupAvailability';
 import {ProductImage} from './ProductImage';
-import type {PickupPoint, ProductDetail} from './types';
 import {CreateReservation} from '../reservations/CreateReservation';
 import './product.css';
-
-type ProductState = {status: 'loading'} | {status: 'ready'; data: ProductDetail} | {status: 'error'; notFound: boolean};
 
 function NotFound() {
   return <div className="catalog-state"><h1>Товар не найден</h1><p>Возможно, ссылка устарела. Выберите другой товар в каталоге.</p>
@@ -18,30 +15,22 @@ function NotFound() {
 }
 
 function ProductContent({id}: {id: number}) {
-  const [state, setState] = useState<ProductState>({status: 'loading'});
-  const [retry, setRetry] = useState(0);
+  const {data: product, loading, refresh, error} = useLoad(() => getProduct(id),
+    cause => cause instanceof ApiError && cause.status === 404 ? '404' : 'Не удалось загрузить товар');
+  const stock = useLoad(() => Promise.all([getPickupPoints(), getProductAvailability(id)]),
+    () => 'Не удалось загрузить пункты выдачи и наличие.');
   const [params, setParams] = useSearchParams();
-  const [point, setPoint] = useState<PickupPoint>();
   const [locked, setLocked] = useState(false);
-  const [availabilityRevision, setAvailabilityRevision] = useState(0);
-  const onCreated = useCallback(() => setAvailabilityRevision(value => value + 1), []);
+  const selectedId = params.get('pickup_point') ?? '';
+  const points = stock.data?.[0];
+  const selectedPoint = points?.find(point => String(point.id) === selectedId);
+  const count = stock.data?.[1].pickup_points.find(row => row.pickup_point_id === selectedPoint?.id)?.available_count;
 
-  useEffect(() => {
-    let active = true;
-    setState({status: 'loading'});
-    getProduct(id).then(data => {if (active) setState({status: 'ready', data});})
-      .catch(error => {if (active) setState({status: 'error', notFound: error instanceof ApiError && error.status === 404});});
-    return () => {active = false;};
-  }, [id, retry]);
-
-  if (state.status === 'loading') return <div className="catalog-state" role="status">Загрузка товара…</div>;
-  if (state.status === 'error') return state.notFound ? <NotFound/> : <div className="catalog-state error" role="alert">
-    <h1>Не удалось загрузить товар</h1><p>Проверьте соединение и попробуйте снова.</p>
-    <button type="button" onClick={() => setRetry(value => value + 1)}>Повторить загрузку товара</button>
-    <p><Link to="/catalog">Вернуться в каталог</Link></p>
+  if (loading) return <div className="catalog-state" role="status">Загрузка товара…</div>;
+  if (!product) return error === '404' ? <NotFound/> : <div className="catalog-state error" role="alert">
+    <h1>{error}</h1><button onClick={refresh}>Повторить загрузку товара</button>
+    <Link to="/catalog">Вернуться в каталог</Link>
   </div>;
-
-  const product = state.data;
   return <>
     <div className="product-page__summary">
       <ProductImage image={product.image_url} name={product.name}/>
@@ -57,11 +46,22 @@ function ProductContent({id}: {id: number}) {
           {product.tariff ? <p className="product-page__price">{formatDecimal(product.tariff.hourly_rate, false)} <span>₽/час</span></p>
             : <p className="product-page__muted">Стоимость аренды сейчас недоступна.</p>}
         </section>
-        <PickupAvailability key={product.id} productId={product.id} selectedId={params.get('pickup_point') ?? ''}
-          onSelectedIdChange={value => setParams(previous => {const next = new URLSearchParams(previous);
-            if (value) next.set('pickup_point', value); else next.delete('pickup_point'); return next;
-          }, {replace: true})} onPointChange={setPoint} refreshKey={availabilityRevision} locked={locked}/>
-        <CreateReservation product={product} point={point} onCreated={onCreated} onLock={setLocked}/>
+        <section className="product-page__pickup" aria-labelledby="product-pickup-title">
+          <h2 id="product-pickup-title">Пункт выдачи и наличие</h2>
+          <label htmlFor="product-pickup">Выберите пункт выдачи</label>
+          <select id="product-pickup" value={selectedPoint ? selectedId : ''} disabled={locked || !points?.length}
+            onChange={event => setParams({pickup_point: event.target.value}, {replace: true})}>
+            <option value="">Выберите пункт выдачи</option>
+            {points?.map(point => <option key={point.id} value={point.id}>{point.name}</option>)}
+          </select>
+          {stock.loading && <p role="status">Загрузка наличия…</p>}
+          {stock.error && <div role="alert">{stock.error}<button onClick={stock.refresh}>Обновить наличие</button></div>}
+          {points?.length === 0 && <p>Пункты выдачи пока не добавлены.</p>}
+          {selectedPoint && <><p className="product-page__address">{selectedPoint.address}</p>
+            <p className="feedback" role="status">{count === undefined ? 'Данные о наличии недоступны.'
+              : count === 0 ? 'Нет в наличии' : `Свободных экземпляров: ${count}`}</p></>}
+        </section>
+        <CreateReservation product={product} point={selectedPoint} onCreated={stock.refresh} onLock={setLocked}/>
       </div>
     </div>
     <div className="product-page__sections">

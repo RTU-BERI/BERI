@@ -2,7 +2,6 @@ import {PaymentMethodsPage} from './features/payment-methods/PaymentMethodsPage'
 import {EmployeePage} from './features/employee/EmployeePage';
 import {Link, Navigate, NavLink, Outlet, Route, Routes} from 'react-router-dom';
 import {LoginPage} from './features/auth/LoginPage';
-import {RegisterPage} from './features/auth/RegisterPage';
 import {useAuth} from './features/auth/AuthProvider';
 import {CatalogPage} from './features/catalog/CatalogPage';
 import {ProductPage} from './features/product/ProductPage';
@@ -27,9 +26,13 @@ export function App() {
     setUnreadCount(0);
     if (!customerId) return;
     let active = true;
-    const refresh = () => void getUnreadCount().then(result => {
-      if (active) setUnreadCount(result.unread_count);
-    }).catch(() => {if (active) setUnreadCount(0);});
+    let version = 0;
+    const refresh = () => {
+      const current = ++version;
+      void getUnreadCount().then(result => {
+        if (active && current === version) setUnreadCount(result.unread_count);
+      }).catch(() => {if (active && current === version) setUnreadCount(0);});
+    };
     refresh();
     window.addEventListener('focus', refresh);
     window.addEventListener('notifications-updated', refresh);
@@ -65,7 +68,7 @@ export function App() {
       <Route path="/payment-methods" element={<PaymentMethodsPage/>}/>
       <Route path="/my-rentals" element={<MyRentalsPage/>}/>
       <Route path="/notifications" element={<NotificationsPage/>}/>
-      <Route element={<AuthLayout/>}><Route path="/login" element={<LoginPage/>}/><Route path="/register" element={<RegisterPage/>}/></Route>
+      <Route element={<AuthLayout/>}><Route path="/login" element={<LoginPage/>}/><Route path="/register" element={<LoginPage key="register" register/>}/></Route>
       <Route path="*" element={<Navigate to="/catalog" replace/>}/>
     </Routes>
     <footer>БЕРИ · Вещи для жизни, без лишних покупок</footer></>;

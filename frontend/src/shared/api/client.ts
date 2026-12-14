@@ -11,7 +11,7 @@ function csrfCookie(): string | undefined {
 
 export type ApiMetadata = {serverDate: number | null; receivedAt: number; roundTripMs: number};
 
-function record(value: unknown): value is Record<string, unknown> {
+export function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -37,7 +37,9 @@ export async function api<T>(path: string, method = 'GET', body?: unknown,
   const receivedAt = performance.now();
   const date = Date.parse(response.headers.get('Date') ?? '');
   onResponse?.({serverDate: Number.isFinite(date) ? date : null, receivedAt, roundTripMs: receivedAt - startedAt});
-  if (response.status === 401 && path !== '/api/auth/login/') window.dispatchEvent(new Event('beri:session-expired'));
+  if ([401, 403].includes(response.status) && !path.startsWith('/api/auth/')) {
+    window.dispatchEvent(new Event('beri:session-expired'));
+  }
   if (response.status === 204) return undefined as T;
   let data: unknown;
   try {data = await response.json();}

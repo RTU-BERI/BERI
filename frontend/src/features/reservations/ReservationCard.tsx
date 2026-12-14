@@ -1,10 +1,9 @@
 import {useEffect, useRef, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {ApiError} from '../../shared/api/client';
-import {useAuth} from '../auth/AuthProvider';
-import type {Product} from '../catalog/types';
+import type {Product} from '../catalog/api';
 import {ProductImage} from '../product/ProductImage';
-import type {PickupPoint} from '../product/types';
+import type {PickupPoint} from '../catalog/api';
 import {cancelReservation, clockNow, formatReservationDate, reservationError} from './api';
 import {ReservationCountdown} from './ReservationCountdown';
 import {statusLabels} from './types';
@@ -14,7 +13,6 @@ export function ReservationCard({reservation, product, point, clock, refresh, on
   reservation: Reservation; product?: Product; point?: PickupPoint; clock: Clock;
   refresh: () => Promise<boolean>; onElapsed: () => void;
 }) {
-  const auth = useAuth();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [accepted, setAccepted] = useState(false);
@@ -33,7 +31,6 @@ export function ReservationCard({reservation, product, point, clock, refresh, on
       if (!updated) setError('Отмена принята сервером, но список не обновился. Повторите загрузку.');
     } catch (e) {
       setError(reservationError(e)); setConfirming(false);
-      if (e instanceof ApiError && [401, 403].includes(e.status)) void auth.refresh();
       if (e instanceof ApiError && [404, 409].includes(e.status)) await refresh();
     } finally {pending.current = false; setBusy(false);}
   }

@@ -9,69 +9,59 @@ import {PaymentState} from './PaymentState';
 import type {Debt} from './types';
 
 export function DebtCard({initial, listRefreshing, onBusy, onVerified}: {initial: Debt; listRefreshing: boolean;
-  onBusy: (id: string, busy: boolean) => void; onVerified: () => void}) {
-  const auth = useAuth();
-  const account = auth.user!.id;
+  onBusy: (busy: boolean) => void; onVerified: () => void}) {
+  const account = useAuth().user!.id;
   const [debt, setDebt] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const [verified, setVerified] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const pending = useRef(false);
-  const mounted = useRef(false);
+  const [error, setError] = useState('');
   const safeButton = useRef<HTMLButtonElement>(null);
-  useEffect(() => {mounted.current = true; return () => {mounted.current = false; onBusy(initial.id, false);};}, [initial.id, onBusy]);
-  useEffect(() => {setDebt(initial); setVerified(true); setConfirming(false);}, [initial]);
+  useEffect(() => {setDebt(initial); setError(''); setConfirming(false);}, [initial]);
   useEffect(() => {if (confirming) safeButton.current?.focus();}, [confirming]);
   const operation = getDebtOperation(account, debt.id);
-  const waiting = debt.payment_status === 'pending' || operation?.outcome === 'sending' || operation?.outcome === 'pending';
-  const canPay = debt.status === 'open' && debt.payment_status === 'failed' && !waiting && verified && !listRefreshing && !busy;
+  const waiting = operation?.outcome === 'sending' || operation?.outcome === 'pending';
+  const canPay = debt.status === 'open' && debt.payment_status === 'failed'
+    && !waiting && !error && !listRefreshing && !busy;
 
-  function lock(value: boolean) {pending.current = value; setBusy(value); onBusy(debt.id, value);}
-  async function check() {
-    const current = await getDebt(debt.id);
-    if (!mounted.current) return;
-    if (current.rental_id !== debt.rental_id || current.amount !== debt.amount) throw new ApiError('invalid_debt_response', 'Данные долга изменились. Обновите список.');
-    setDebt(current); setVerified(true); onVerified();
-    // A definitive GET can resolve a pending attempt; unknown requests keep their key
-    // until their own POST receives a validated terminal result.
-    const saved = getDebtOperation(account, debt.id);
-    if (saved && saved.outcome !== 'unknown' && saved.outcome !== 'sending' && current.payment_status !== null) {
-      finishDebtOperation(account, debt.id, saved, current.payment_status);
+  function checkIdentity(row: Debt) {
+    if (row.rental_id !== debt.rental_id || row.amount !== debt.amount) {
+      throw new ApiError('invalid_debt_response', 'Данные долга изменились. Обновите список.');
     }
   }
+
   async function act(pay: boolean) {
-    if (pending.current || listRefreshing || (pay && !canPay)) return;
+    if (busy || listRefreshing || (pay && !canPay)) return;
     const attempt = pay ? beginDebtOperation(account, debt.id) : null;
     if (pay && !attempt) return;
-    lock(true); setError(null); setNotice(null); setConfirming(false); setVerified(false);
+    onBusy(true);
+    setBusy(true);
+    setConfirming(false);
+    setError('');
+    if (attempt) {
+      try {
+        const result = await settleDebt(debt.id, attempt.key);
+        checkIdentity(result.debt);
+        finishDebtOperation(account, debt.id, attempt, result.payment.status);
+        setDebt(result.debt);
+      } catch {
+        finishDebtOperation(account, debt.id, attempt, 'unknown');
+      }
+    }
     try {
-      if (attempt) {
-        try {
-          const result = await settleDebt(debt.id, attempt.key);
-          if (result.debt.rental_id !== debt.rental_id || result.debt.amount !== debt.amount) throw new ApiError('invalid_debt_response', 'Несовпадение данных долга.');
-          finishDebtOperation(account, debt.id, attempt, result.payment.status);
-          if (!mounted.current) return;
-          setDebt(result.debt);
-          setNotice('Ответ получен. Проверяем актуальное состояние долга.');
-        } catch (e) {
-          finishDebtOperation(account, debt.id, attempt, 'unknown');
-          if (!mounted.current) return;
-          setNotice('Результат запроса погашения не подтверждён. Проверяем состояние; новая оплата автоматически не запускается.');
-          if (e instanceof ApiError && [401, 403].includes(e.status)) void auth.refresh();
-        }
+      const current = await getDebt(debt.id);
+      checkIdentity(current);
+      setDebt(current);
+      // GET уточняет pending, но не связывает старый отказ с потерянным POST.
+      const saved = getDebtOperation(account, debt.id);
+      if (saved?.outcome === 'pending' && current.payment_status) {
+        finishDebtOperation(account, debt.id, saved, current.payment_status);
       }
-      await check();
-      if (mounted.current && attempt) setNotice('Состояние долга проверено по данным сервера.');
-    } catch (e) {
-      if (!mounted.current) return;
-      setVerified(false); setError(debtError(e));
-      if (e instanceof ApiError && [401, 403].includes(e.status)) void auth.refresh();
+      onVerified();
+    } catch (cause) {
+      setError(debtError(cause));
     } finally {
-      if (mounted.current) {
-        lock(false);
-      }
+      onBusy(false);
+      setBusy(false);
     }
   }
   return <article className="rental-debt" id={`debt-${debt.id}`} aria-label={`Долг ${debt.id}`}>
@@ -84,8 +74,7 @@ export function DebtCard({initial, listRefreshing, onBusy, onVerified}: {initial
     </dl>
     <PaymentState status={debt.payment_status}/>
     <p className="rental-muted">Оплата не изменяет состояние и длительность завершённой аренды.</p>
-    {!verified && <p className="feedback">Актуальное состояние ещё не проверено. Погашение недоступно до обновления.</p>}
-    {notice && <p role="status" className="feedback">{notice}</p>}
+    {busy && <p role="status">Проверяем состояние долга…</p>}
     {error && <p role="alert" className="feedback error">{error}</p>}
     {operation?.outcome === 'unknown' && debt.status === 'open' && <p className="feedback">Исход предыдущего запроса неизвестен.
       Повтор запроса использует тот же идентификатор операции. Сначала проверьте состояние.</p>}

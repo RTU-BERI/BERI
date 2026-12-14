@@ -2,7 +2,7 @@ import {useEffect, useState} from 'react';
 import type {FormEvent} from 'react';
 import {getCategories, getProducts} from './api';
 import {ProductCard} from './ProductCard';
-import type {Category, Product} from './types';
+import type {Category, Product} from './api';
 import './catalog.css';
 
 export function CatalogPage() {
