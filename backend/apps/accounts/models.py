@@ -5,12 +5,11 @@ import uuid
 from django.conf import settings
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.contrib.auth.models import PermissionsMixin
-from django.core.exceptions import ValidationError
-from django.db import models, router, transaction
+from django.db import models
 from django.utils.translation import gettext_lazy as _
 
-from .managers import AccountManager, EmployeeManager
-from .validators import (PHONE_PATTERN, normalize_phone, validate_phone, validate_status)
+from .managers import AccountManager
+from .validators import (PHONE_PATTERN, validate_phone, validate_status)
 
 
 class Account(AbstractBaseUser, PermissionsMixin):
@@ -47,44 +46,6 @@ class Account(AbstractBaseUser, PermissionsMixin):
             ),
         ]
 
-    def _normalize_and_validate_identity(self):
-        errors = {}
-        try:
-            self.phone = normalize_phone(self.phone)
-        except ValidationError as error:
-            errors["phone"] = error
-        try:
-            self._meta.get_field("account_type").clean(self.account_type, self)
-        except ValidationError as error:
-            errors["account_type"] = error
-        try:
-            validate_status(self.status)
-            self._meta.get_field("status").clean(self.status, self)
-        except ValidationError as error:
-            errors["status"] = error
-        if errors:
-            raise ValidationError(errors)
-
-    def clean(self):
-        # Validate ASCII before AbstractBaseUser performs NFKC normalization.
-        self._normalize_and_validate_identity()
-        super().clean()
-
-    def full_clean(self, *args, **kwargs):
-        # Убираем разделители до проверки длины поля.
-        self._normalize_and_validate_identity()
-        return super().full_clean(*args, **kwargs)
-
-    def save(self, *args, **kwargs):
-        original_phone = self.phone
-        self._normalize_and_validate_identity()
-        if self.phone != original_phone:
-            if kwargs.get("update_fields"):
-                kwargs["update_fields"] = set(kwargs["update_fields"]) | {"phone"}
-            elif len(args) >= 4 and args[3]:
-                args = (*args[:3], set(args[3]) | {"phone"}, *args[4:])
-        return super().save(*args, **kwargs)
-
 
 class Employee(models.Model):
     id = models.BigAutoField(primary_key=True)
@@ -93,34 +54,5 @@ class Employee(models.Model):
     pickup_point = models.ForeignKey(
         "pickup_points.PickupPoint", on_delete=models.PROTECT, related_name="employees")
 
-    objects = EmployeeManager()
-
     class Meta:
         db_table = "employee"
-
-    def _validate_service_account(self, using, *, lock=False):
-        queryset = Account.objects.using(using)
-        if lock:
-            queryset = queryset.select_for_update()
-        try:
-            account = queryset.filter(pk=self.account_id).first()
-        except (ValidationError, ValueError, TypeError):
-            account = None
-        if account is None:
-            raise ValidationError({"account": "Choose an existing service account."})
-        if account.account_type != Account.AccountType.EMPLOYEE:
-            raise ValidationError({"account": "Employee requires account_type='employee'."})
-
-    def clean(self):
-        super().clean()
-        using = self._state.db or router.db_for_read(type(self), instance=self)
-        self._validate_service_account(using)
-
-    def save(self, *args, **kwargs):
-        self.full_clean()
-        using = kwargs.get("using") or self._state.db or router.db_for_write(
-            type(self), instance=self
-        )
-        with transaction.atomic(using=using):
-            self._validate_service_account(using, lock=True)
-            return super().save(*args, **kwargs)

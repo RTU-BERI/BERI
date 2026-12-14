@@ -35,9 +35,6 @@ class EmployeeOperation(EmployeePickupPointQuerysetMixin, GenericAPIView):
     permission_classes = (CanPerformPhysicalOperation,)
     http_method_names = ("post", "options")
 
-    def get_physical_pickup_point_id(self):
-        return get_object_or_404(self.get_queryset(), pk=self.kwargs["pk"]).pickup_point_id
-
     def post(self, request, pk):
         target = self.get_object()
         data = self.get_serializer(data=request.data)
@@ -115,10 +112,6 @@ class RentalReturnView(EmployeeOperation):
     required_permissions = RETURN_PERMISSIONS
     serializer_class = ReturnInspectionInputSerializer
     parser_classes = (JSONParser,)
-
-    def get_physical_pickup_point_id(self):
-        rental = get_object_or_404(self.get_queryset(), pk=self.kwargs["pk"])
-        return rental.reservation.pickup_point_id
 
     def execute(self, actor, pk, fields):
         rental, inspection, created = complete_return(actor_account_id=actor, rental_id=pk, **fields)

@@ -1,20 +1,18 @@
 from django.contrib import admin
 
+from apps.accounts.admin import SuperuserOnly
 from .models import (
     AttributeDefinition, CategoryAttribute, Product, ProductAttributeValue,
     ProductCategory, ProductComponent, ProductTariff,
 )
 
 
-class CatalogAdmin(admin.ModelAdmin):
+class CatalogAdmin(SuperuserOnly, admin.ModelAdmin):
     """Каталог готовит один администратор. Связи после создания фиксированы."""
     fixed = ()
 
     def get_readonly_fields(self, request, obj=None):
         return self.fixed if obj else ()
-
-    def has_delete_permission(self, request, obj=None):
-        return False
 
 
 @admin.register(ProductCategory)

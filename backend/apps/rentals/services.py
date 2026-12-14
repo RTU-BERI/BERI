@@ -8,7 +8,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, OperationalError, transaction
 from django.utils import timezone
 
-from apps.accounts.access import require_physical_access
+from apps.accounts.permissions import require_physical_access
 from apps.accounts.models import Account, Employee
 from apps.catalog.models import Product, ProductComponent
 from apps.inventory.models import ProductItem

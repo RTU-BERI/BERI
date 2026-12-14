@@ -1,93 +1,71 @@
 from django.contrib import admin
 from django.contrib.auth.admin import GroupAdmin, UserAdmin
+from django.contrib.auth.forms import BaseUserCreationForm, UserChangeForm
 from django.contrib.auth.models import Group
-from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import router
 
-from .admin_access import TrustedAdminMixin, trusted_admin_transaction
-from .forms import AccountChangeForm, AccountCreationForm, EmployeeForm
 from .models import Account, Employee
+from .validators import normalize_phone
+
+
+class SuperuserOnly:
+    def has_module_permission(self, request, obj=None):
+        return request.user.is_active and request.user.is_superuser
+
+    has_view_permission = has_add_permission = has_change_permission = has_module_permission
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+class CreateAccount(BaseUserCreationForm):
+    class Meta:
+        model = Account
+        fields = ("phone", "account_type", "status", "is_active")
+
+    def clean_phone(self):
+        return normalize_phone(self.cleaned_data["phone"])
+
+
+class EditAccount(UserChangeForm):
+    class Meta:
+        model = Account
+        fields = "__all__"
 
 
 @admin.register(Account)
-class AccountAdmin(TrustedAdminMixin, UserAdmin):
-    form = AccountChangeForm
-    add_form = AccountCreationForm
-    list_display = ("phone", "account_type", "status", "is_active", "is_staff")
-    list_filter = ("account_type", "is_active", "is_staff", "is_superuser")
+class AccountAdmin(SuperuserOnly, UserAdmin):
+    form = EditAccount
+    add_form = CreateAccount
+    list_display = ("phone", "account_type", "status", "is_active")
+    list_filter = ("account_type", "is_active")
     search_fields = ("phone",)
     ordering = ("phone",)
-    readonly_fields = ("last_login", "phone_verified_at", "created_at", "updated_at")
     fieldsets = (
-        (None, {"fields": ("phone", "password")}),
-        ("Account", {"fields": ("account_type", "status", "is_active")}),
-        ("Permissions", {"fields": (
-            "is_staff", "is_superuser", "groups", "user_permissions",
-        )}),
-        ("Dates", {"fields": (
-            "phone_verified_at", "last_login", "created_at", "updated_at",
-        )}),
+        (None, {"fields": ("phone", "account_type", "password", "status", "is_active")}),
+        ("Права", {"fields": ("groups", "user_permissions")}),
     )
-    add_fieldsets = (
-        (None, {"classes": ("wide",), "fields": (
-            "phone", "password1", "password2", "account_type", "status", "is_active",
-        )}),
-    )
+    add_fieldsets = ((None, {"fields": ("phone", "password1", "password2", "account_type", "status", "is_active")}),)
 
     def get_readonly_fields(self, request, obj=None):
-        fields = super().get_readonly_fields(request, obj)
-        if obj and Employee.objects.filter(account_id=obj.pk).exists():
-            fields += ("account_type",)
-        return fields
-
-    def save_model(self, request, obj, form, change):
-        using = router.db_for_write(Account)
-        with trusted_admin_transaction(request, account_ids=(obj.pk,) if change else ()):
-            if change:
-                current = Account.objects.using(using).select_for_update().get(pk=obj.pk)
-                if (
-                    current.account_type != obj.account_type
-                    and Employee.objects.using(using).filter(account_id=obj.pk).exists()
-                ):
-                    raise ValidationError(
-                        "An account linked to an Employee cannot change account type."
-                    )
-            return super().save_model(request, obj, form, change)
-
-    def user_change_password(self, request, id, form_url=""):
-        # Django UserAdmin's password view has no atomic wrapper of its own.
-        with trusted_admin_transaction(request, account_ids=(id,)):
-            return super().user_change_password(request, id, form_url)
+        return ("phone", "account_type") if obj else ()
 
 
 @admin.register(Employee)
-class EmployeeAdmin(TrustedAdminMixin, admin.ModelAdmin):
-    form = EmployeeForm
-    list_display = ("id", "account", "pickup_point")
-    list_select_related = ("account", "pickup_point")
-    search_fields = ("account__phone",)
+class EmployeeAdmin(SuperuserOnly, admin.ModelAdmin):
+    list_display = ("account", "pickup_point")
 
-    def get_readonly_fields(self, request, obj=None):
-        return ("account", "pickup_point") if obj else ()
+    def has_change_permission(self, request, obj=None):
+        return False
 
-    def save_model(self, request, obj, form, change):
-        using = router.db_for_write(Employee)
-        with trusted_admin_transaction(request, account_ids=(obj.account_id,)):
-            if change:
-                current = Employee.objects.using(using).select_for_update().get(pk=obj.pk)
-                if (
-                    obj.account_id != current.account_id
-                    or obj.pickup_point_id != current.pickup_point_id
-                ):
-                    raise PermissionDenied(
-                        "Employee account and pickup point cannot be changed here."
-                    )
-            return super().save_model(request, obj, form, change)
-
-
-class TrustedGroupAdmin(TrustedAdminMixin, GroupAdmin):
-    """Group membership can grant access; model permissions cannot delegate it."""
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "account":
+            kwargs["queryset"] = Account.objects.filter(account_type="employee", employee=None)
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
 
 admin.site.unregister(Group)
-admin.site.register(Group, TrustedGroupAdmin)
+
+
+@admin.register(Group)
+class Groups(SuperuserOnly, GroupAdmin):
+    pass

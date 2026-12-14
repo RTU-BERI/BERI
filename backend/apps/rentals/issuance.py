@@ -3,7 +3,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
-from apps.accounts.access import require_physical_access
+from apps.accounts.permissions import require_physical_access
 from apps.accounts.models import Account
 from apps.catalog.models import ProductTariff
 from apps.inventory.models import ProductItem

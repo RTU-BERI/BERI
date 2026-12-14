@@ -83,3 +83,33 @@ class AuthTests(TestCase):
         self.assertEqual(self.browser.get(url).status_code, 403)
         group.refresh_from_db()
         self.assertEqual(group.name, "Staff cannot change this")
+        plain = Client(HTTP_HOST="localhost")
+        plain.force_login(staff)
+        self.assertEqual(plain.post(url, {"name": "Forged"}).status_code, 403)
+        self.assertEqual(plain.post(reverse("admin:accounts_account_add"), {}).status_code, 403)
+        group.refresh_from_db()
+        self.assertEqual(group.name, "Staff cannot change this")
+
+    def test_admin_prepares_employee_without_allowing_customer_binding(self):
+        from apps.pickup_points.models import PickupPoint
+        admin = Account.objects.create_superuser("+12025550104", PASSWORD, "customer", "demo")
+        client = Client(HTTP_HOST="localhost")
+        client.force_login(admin)
+        point = PickupPoint.objects.create(name="P", address="A", latitude=55, longitude=37, status="demo")
+        url = reverse("admin:accounts_employee_add")
+        self.assertEqual(client.post(url, {"account": admin.pk, "pickup_point": point.pk}).status_code, 200)
+        self.assertFalse(point.employees.exists())
+        response = client.post(reverse("admin:accounts_account_add"), {
+            "phone": "+12025550105", "account_type": "employee", "status": "demo",
+            "password1": PASSWORD, "password2": PASSWORD, "is_active": "on"})
+        self.assertEqual(response.status_code, 302)
+        user = Account.objects.get(phone="+12025550105")
+        self.assertTrue(user.check_password(PASSWORD))
+        self.assertEqual(client.post(url, {"account": user.pk, "pickup_point": point.pk}).status_code, 302)
+        self.assertEqual(point.employees.get().account, user)
+
+    def test_login_limit(self):
+        data = {"phone": "+12025550199", "password": PASSWORD}
+        for _ in range(10):
+            self.assertEqual(self.post("login", data).status_code, 401)
+        self.assertEqual(self.post("login", data).status_code, 429)

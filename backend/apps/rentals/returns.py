@@ -8,7 +8,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from apps.accounts.access import require_physical_access
+from apps.accounts.permissions import require_physical_access
 from apps.catalog.models import Product
 from apps.inventory.models import ProductItem
 from apps.inventory.services import current_location
