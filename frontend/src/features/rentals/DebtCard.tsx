@@ -21,8 +21,6 @@ export function DebtCard({initial, listRefreshing, onBusy, onVerified}: {initial
   const pending = useRef(false);
   const mounted = useRef(false);
   const safeButton = useRef<HTMLButtonElement>(null);
-  const payButton = useRef<HTMLButtonElement>(null);
-  const checkButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {mounted.current = true; return () => {mounted.current = false; onBusy(initial.id, false);};}, [initial.id, onBusy]);
   useEffect(() => {setDebt(initial); setVerified(true); setConfirming(false);}, [initial]);
   useEffect(() => {if (confirming) safeButton.current?.focus();}, [confirming]);
@@ -73,7 +71,6 @@ export function DebtCard({initial, listRefreshing, onBusy, onVerified}: {initial
     } finally {
       if (mounted.current) {
         lock(false);
-        if (pay) requestAnimationFrame(() => checkButton.current?.focus());
       }
     }
   }
@@ -93,16 +90,16 @@ export function DebtCard({initial, listRefreshing, onBusy, onVerified}: {initial
     {operation?.outcome === 'unknown' && debt.status === 'open' && <p className="feedback">Исход предыдущего запроса неизвестен.
       Повтор запроса использует тот же идентификатор операции. Сначала проверьте состояние.</p>}
     <div className="rental-actions">
-      <button ref={checkButton} type="button" className="secondary-button" disabled={busy || listRefreshing}
+      <button type="button" className="secondary-button" disabled={busy || listRefreshing}
         onClick={() => void act(false)}>{busy ? 'Проверяем…' : 'Проверить состояние долга'}</button>
-      {canPay && !confirming && <button ref={payButton} type="button" onClick={() => setConfirming(true)}>
+      {canPay && !confirming && <button type="button" onClick={() => setConfirming(true)}>
         {operation?.outcome === 'unknown' ? 'Повторить запрос погашения' : 'Погасить полностью'}</button>}
     </div>
     {confirming && <div className="rental-confirm" role="group" aria-label="Подтверждение полного погашения">
       <p>Подтвердите полное погашение: {formatDecimal(debt.amount, false)} ₽.</p>
       <p>Учебная тестовая оплата сохранённым платёжным средством. Реальных списаний нет.</p>
       <div className="rental-actions"><button ref={safeButton} type="button" className="secondary-button" disabled={busy}
-        onClick={() => {setConfirming(false); requestAnimationFrame(() => payButton.current?.focus());}}>Не оплачивать</button>
+        onClick={() => setConfirming(false)}>Не оплачивать</button>
         <button type="button" disabled={!canPay} onClick={() => void act(true)}>Подтвердить полное погашение</button></div>
     </div>}
   </article>;

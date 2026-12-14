@@ -5,8 +5,7 @@ from django.db.models import CharField, F, OuterRef, Subquery
 from django.db.models.functions import Cast, JSONObject
 from rest_framework import serializers
 from rest_framework.authentication import SessionAuthentication
-from rest_framework.generics import GenericAPIView
-from rest_framework.response import Response
+from rest_framework.viewsets import ReadOnlyModelViewSet
 
 from apps.accounts.permissions import ClientOwnedQuerysetMixin, IsClientOwner
 from apps.payments.models import Debt, Payment
@@ -51,18 +50,10 @@ class CustomerRentalSerializer(serializers.ModelSerializer):
         return obj.payment_rows or []
 
 
-class CustomerRentalListView(ClientOwnedQuerysetMixin, GenericAPIView):
+class CustomerRentalViewSet(ClientOwnedQuerysetMixin, ReadOnlyModelViewSet):
     queryset = customer_rentals()
     owner_lookup = "reservation__customer_account_id"
     permission_classes = (IsClientOwner,)
     authentication_classes = (SessionAuthentication,)
     serializer_class = CustomerRentalSerializer
     http_method_names = ("get", "head", "options")
-
-    def get(self, request):
-        return Response(self.get_serializer(self.get_queryset(), many=True).data)
-
-
-class CustomerRentalDetailView(CustomerRentalListView):
-    def get(self, request, pk):
-        return Response(self.get_serializer(self.get_object()).data)

@@ -1,11 +1,17 @@
+import {Link} from 'react-router-dom';
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {Link, useLocation} from 'react-router-dom';
 import {ApiError} from '../../shared/api/client';
 import {useAuth} from '../auth/AuthProvider';
+import {CustomerAccess} from '../auth/CustomerAccess';
 import {debtError, getDebts} from './api';
 import {DebtCard} from './DebtCard';
 import type {Debt} from './types';
-import {RentalsList} from './RentalsList';
+import {getProducts} from '../catalog/api';
+import type {Product} from '../catalog/types';
+import {getPickupPoints} from '../product/api';
+import type {PickupPoint} from '../product/types';
+import {getRentals} from './api';
+import {RentalCard} from './RentalCard';
 import './rentals.css';
 
 function DebtsList({onVerified}: {onVerified: () => void}) {
@@ -45,6 +51,53 @@ function DebtsList({onVerified}: {onVerified: () => void}) {
   </section>;
 }
 
+function RentalsList({revision}: {revision: number}) {
+  const auth = useAuth();
+  const [data, setData] = useState<Awaited<ReturnType<typeof getRentals>> | null>(null);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [points, setPoints] = useState<PickupPoint[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const initial = useRef<ReturnType<typeof getRentals> | null>(null);
+  const references = useRef<Promise<[PromiseSettledResult<Product[]>, PromiseSettledResult<PickupPoint[]>]> | null>(null);
+  useEffect(() => {
+    let active = true;
+    setLoading(true); setError(null);
+    const request = retry === 0 && revision === 0 ? (initial.current ??= getRentals()) : getRentals();
+    void request.then(next => {if (active) setData(next);}).catch(e => {
+      if (!active) return;
+      setError(e instanceof ApiError && e.status === 403 ? 'Доступ к арендам не подтверждён.' : 'Не удалось загрузить аренды. Повторите проверку.');
+      if (e instanceof ApiError && [401, 403].includes(e.status)) {setData(null); void auth.refresh();}
+    }).finally(() => {if (active) setLoading(false);});
+    references.current ??= Promise.allSettled([getProducts('', ''), getPickupPoints()]);
+    void references.current.then(([catalog, pickup]) => {
+      if (!active) return;
+      if (catalog.status === 'fulfilled') setProducts(catalog.value);
+      if (pickup.status === 'fulfilled') setPoints(pickup.value);
+    });
+    return () => {active = false;};
+  }, [retry, revision, auth.refresh]);
+  const groups = [{status: 'active', title: 'Активные аренды'}, {status: 'completed', title: 'История аренд'}] as const;
+  return <section className="rental-history" aria-label="Ваши аренды">
+    {loading && <p className="feedback" role="status">Загрузка аренд…</p>}
+    {error && <p className="feedback error" role="alert">{error}</p>}
+    {data && error && <p className="rental-muted">Показаны ранее полученные сведения. Обновите их для проверки состояния.</p>}
+    {data?.rentals.length === 0 && <div className="catalog-state"><h2>У вас пока нет аренд</h2><p>Аренда начинается после выдачи товара.</p><Link to="/my-reservations">Мои бронирования</Link></div>}
+    {data && data.rentals.length > 0 && groups.map(group => {
+      const rows = data.rentals.filter(rental => rental.status === group.status);
+      return <section key={group.status} aria-label={group.title}>
+        <h2>{group.title}</h2>
+        {rows.length === 0 && <p>Нет аренд в этом разделе.</p>}
+        {rows.map(rental => <RentalCard key={rental.id} rental={rental} clock={data.clock}
+          product={products.find(product => product.id === rental.product_id)}
+          point={points.find(point => point.id === rental.pickup_point_id)}/>)}
+      </section>;
+    })}
+    <button type="button" className="secondary-button" disabled={loading} onClick={() => setRetry(value => value + 1)}>Обновить аренды</button>
+  </section>;
+}
+
 function CustomerRentals() {
   const [revision, setRevision] = useState(0);
   const onVerified = useCallback(() => setRevision(value => value + 1), []);
@@ -53,15 +106,9 @@ function CustomerRentals() {
 
 export function MyRentalsPage() {
   const auth = useAuth();
-  const location = useLocation();
   return <main className="rentals-page"><div className="rentals-heading">
     <p className="eyebrow">ВАШИ ВЕЩИ НА ВРЕМЯ</p><h1>Мои аренды</h1><p>Аренды, тестовая оплата и задолженность.</p>
   </div>
-    {auth.status === 'loading' || auth.loadError ? <div className="feedback" role="status">{auth.loadError ?? 'Проверяем сессию…'}
-      {auth.loadError && <button type="button" onClick={() => void auth.refresh()}>Повторить проверку</button>}</div>
-      : !auth.authenticated ? <p className="feedback">{auth.notice ?? 'Для просмотра своих аренд и долгов войдите в аккаунт.'}{' '}
-        <Link to="/login" state={{returnTo: location.pathname}}>Войти в аккаунт</Link></p>
-      : auth.user?.account_type !== 'customer' ? <p className="feedback" role="alert">Раздел доступен только клиентам.</p>
-      : <CustomerRentals key={auth.user.id}/>}
+    <CustomerAccess><CustomerRentals key={auth.user?.id}/></CustomerAccess>
   </main>;
 }

@@ -1,11 +1,13 @@
 from django.urls import path
-from .employee_reads import EmployeeRentalDetailView, EmployeeRentalListView
-from .customer_reads import CustomerRentalDetailView, CustomerRentalListView
-from .views import InspectionReplacementView, PreIssueInspectionView, RentalReturnView, RentalStartView
+from .customer_reads import CustomerRentalViewSet
+from .views import (
+    EmployeeRentalDetailView, EmployeeRentalListView, InspectionReplacementView,
+    PreIssueInspectionView, RentalReturnView, RentalStartView,
+)
 
 urlpatterns = [
-    path("rentals/", CustomerRentalListView.as_view(), name="customer-rental-list"),
-    path("rentals/<uuid:pk>/", CustomerRentalDetailView.as_view(), name="customer-rental-detail"),
+    path("rentals/", CustomerRentalViewSet.as_view({"get": "list"}), name="customer-rental-list"),
+    path("rentals/<uuid:pk>/", CustomerRentalViewSet.as_view({"get": "retrieve"}), name="customer-rental-detail"),
     path("employee/rentals/", EmployeeRentalListView.as_view(), name="employee-rental-list"),
     path("employee/rentals/<uuid:pk>/", EmployeeRentalDetailView.as_view(), name="employee-rental-detail"),
     path("employee/rentals/<uuid:pk>/return/", RentalReturnView.as_view(), name="rental-return"),

@@ -146,7 +146,8 @@ class AuthAPIView(APIView):
 
     def initial(self, request, *args, **kwargs):
         request.get_host()  # enforce ALLOWED_HOSTS on reads as well as CSRF POSTs
-        if request.method == "POST" and "post" in self.http_method_names:
+        accepts_post = request.method == "POST" and "post" in self.http_method_names
+        if accepts_post:
             # DRF SessionAuthentication alone skips CSRF for anonymous callers.
             check = CSRFCheck(lambda req: None)
             check.process_request(request._request)
@@ -157,7 +158,7 @@ class AuthAPIView(APIView):
                 limit, window = (10, 60) if self.rate_kind == "login" else (3, 3600)
                 rate_limit(request, self.rate_kind + "_ip", limit, window)
         super().initial(request, *args, **kwargs)
-        if request.method == "POST" and "post" in self.http_method_names:
+        if accepts_post:
             # Logout must not silently accept malformed/non-JSON bodies either.
             _ = request.data
 
@@ -201,8 +202,6 @@ class RegisterView(AuthAPIView):
         serializer = Registration(data=data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        if Account.objects.filter(phone=data["phone"]).exists():
-            raise ContractError("phone_taken", "Этот номер уже зарегистрирован.", 409)
         try:
             with transaction.atomic():
                 account = Account.objects.create_user(

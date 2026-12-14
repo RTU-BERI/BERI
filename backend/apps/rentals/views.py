@@ -9,12 +9,13 @@ from rest_framework.parsers import JSONParser
 from rest_framework.response import Response
 
 from apps.accounts.permissions import CanPerformPhysicalOperation, EmployeePickupPointQuerysetMixin
+from apps.catalog.models import ProductComponent
 from apps.reservations.models import Reservation, ReservationItemAssignment
 from apps.reservations.services import ReservationConflict
 from .issuance import ISSUE_PERMISSIONS, start_rental
 from .models import Inspection, Rental
 from .returns import RETURN_PERMISSIONS, complete_return, returned_item_status
-from .serializers import (InspectionInputSerializer, InspectionSerializer, ReplacementInputSerializer,
+from .serializers import (EmployeeRentalSummarySerializer, InspectionInputSerializer, InspectionSerializer, ReplacementInputSerializer,
                           RentalReturnSerializer, RentalSerializer, RentalStartInputSerializer,
                           ReturnInspectionInputSerializer)
 from .services import INSPECT_PERMISSIONS, REPLACE_PERMISSIONS, record_pre_issue, replace_after_inspection
@@ -150,3 +151,51 @@ class RentalReturnView(EmployeePickupPointQuerysetMixin, GenericAPIView):
             "item_status": returned_item_status(inspection),
             "inspection": InspectionSerializer(inspection).data,
         }, status=201 if created else 200)
+
+
+class EmployeeRentalListView(EmployeePickupPointQuerysetMixin, GenericAPIView):
+    queryset = Rental.objects.select_related("reservation", "product_item__product")
+    pickup_point_lookup = "reservation__pickup_point_id"
+    permission_classes = (CanPerformPhysicalOperation,)
+    required_permissions = ("rentals.view_rental",)
+    serializer_class = EmployeeRentalSummarySerializer
+    http_method_names = ("get", "head", "options")
+
+    def get(self, request):
+        rentals = self.get_queryset().filter(status=Rental.Status.ACTIVE).order_by("-started_at", "pk")
+        return Response(self.get_serializer(rentals, many=True).data)
+
+
+class EmployeeRentalDetailView(EmployeeRentalListView):
+    required_permissions = ("rentals.view_rental", "rentals.view_inspection")
+
+    def get(self, request, pk):
+        # Lock only Rental so status and its saved inspection come from the same
+        # completed transaction. No Product/Item/Reservation locks follow this
+        # read, preserving the existing write services' lock order.
+        with transaction.atomic():
+            rental = get_object_or_404(self.get_queryset().select_for_update(of=("self",)), pk=pk)
+            self.check_object_permissions(request, rental)
+            result = None
+            saved = RentalReturnSerializer(rental).data
+            if rental.status == Rental.Status.COMPLETED:
+                inspection = Inspection.objects.filter(
+                    rental=rental, inspection_type=Inspection.Type.RETURN,
+                ).prefetch_related("problems").first()
+                if inspection is None:
+                    return Response({"detail": "Сохранённый осмотр возврата не найден."}, status=409)
+                result = {
+                    **saved,
+                    "inspection": InspectionSerializer(inspection).data,
+                    "item_status": returned_item_status(inspection),
+                }
+            components = ProductComponent.objects.filter(
+                product_id=rental.product_item.product_id,
+            ).order_by("pk").values("id", "name", "quantity")
+            return Response({
+                **self.get_serializer(rental).data,
+                "ended_at": saved["ended_at"],
+                "final_amount": saved["final_amount"],
+                "components": list(components),
+                "return_result": result,
+            })

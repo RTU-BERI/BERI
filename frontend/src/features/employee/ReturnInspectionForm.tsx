@@ -25,6 +25,9 @@ export function ReturnInspectionForm({rental, disabled, onConfirm}: {
     setRows(current => current.map(row => row.key === key ? {...row, ...values} : row));
   }
 
+  const selected = rows.filter(row => row.type === 'missing_component'
+    ? completeness === 'missing' : condition === 'problem');
+
   function prepare(event: FormEvent) {
     event.preventDefault();
     setError('');
@@ -32,40 +35,24 @@ export function ReturnInspectionForm({rental, disabled, onConfirm}: {
       setError('Укажите состояние вещи и полноту комплекта.');
       return;
     }
-    const selected = rows.filter(row => row.type === 'missing_component' ? completeness === 'missing' : condition === 'problem');
     if (condition === 'problem' && !selected.some(row => row.type !== 'missing_component')) {
-      setError('Добавьте и опишите хотя бы одну проблему состояния.');
+      setError('Добавьте хотя бы одну проблему состояния.');
       return;
     }
     if (completeness === 'missing' && !selected.some(row => row.type === 'missing_component')) {
-      setError('Укажите недостающую комплектующую и количество.');
+      setError('Добавьте недостающую комплектующую.');
       return;
     }
-    const problems: ReturnProblem[] = [];
-    const totals = new Map<number, number>();
-    for (const row of selected) {
-      if (!row.description.trim()) {
-        setError('Заполните описание каждой проблемы.');
-        return;
-      }
-      const problem: ReturnProblem = {problem_type: row.type, description: row.description.trim()};
-      if (row.type === 'missing_component') {
-        const component = rental.components.find(item => String(item.id) === row.component);
-        const quantity = Number(row.quantity);
-        if (!component || !/^\d+$/.test(row.quantity) || !Number.isSafeInteger(quantity) || quantity <= 0) {
-          setError('Выберите комплектующую из списка и укажите целое положительное количество.');
-          return;
-        }
-        const total = (totals.get(component.id) ?? 0) + quantity;
-        if (total > component.quantity) {
-          setError(`Недостача «${component.name}» превышает количество в комплекте (${component.quantity}).`);
-          return;
-        }
-        totals.set(component.id, total);
-        problem.product_component_id = component.id;
-        problem.missing_quantity = quantity;
-      }
-      problems.push(problem);
+    const problems: ReturnProblem[] = selected.map(row => ({
+      problem_type: row.type,
+      description: row.description.trim(),
+      ...(row.type === 'missing_component' ? {
+        product_component_id: Number(row.component), missing_quantity: Number(row.quantity),
+      } : {}),
+    }));
+    if (problems.some(problem => !problem.description)) {
+      setError('Заполните описание каждой проблемы.');
+      return;
     }
     setReview({condition_ok: condition === 'ok', completeness_ok: completeness === 'complete', comment: comment || null, problems});
   }
@@ -84,7 +71,7 @@ export function ReturnInspectionForm({rental, disabled, onConfirm}: {
       </li>)}</ul>
       <div className="return-actions"><button type="button" disabled={disabled} onClick={() => setReview(null)}>Исправить до подтверждения</button>
         <button type="button" disabled={disabled} onClick={() => onConfirm(review)}>Подтвердить возврат</button></div>
-    </> : <form onSubmit={prepare} noValidate>
+    </> : <form onSubmit={prepare}>
       <fieldset disabled={disabled}>
         <fieldset>
         <legend>Состояние вещи</legend>
@@ -100,17 +87,17 @@ export function ReturnInspectionForm({rental, disabled, onConfirm}: {
           {rental.components.length === 0 ? <p role="alert">В данных товара нет комплектующих. Недостачу нельзя записать без их списка.</p>
             : <button type="button" onClick={() => addProblem('missing_component')}>Добавить недостающую комплектующую</button>}
         </>}
-        {rows.filter(row => row.type === 'missing_component' ? completeness === 'missing' : condition === 'problem').map((row, index) => <fieldset className="return-problem" key={row.key}>
+        {selected.map((row, index) => <fieldset className="return-problem" key={row.key}>
           <legend>Проблема {index + 1}</legend>
           {row.type === 'missing_component' ? <>
-            <label htmlFor={`return-component-${row.key}`}>Комплектующая</label><select id={`return-component-${row.key}`} value={row.component} onChange={event => updateProblem(row.key, {component: event.target.value})}>
+            <label htmlFor={`return-component-${row.key}`}>Комплектующая</label><select id={`return-component-${row.key}`} required value={row.component} onChange={event => updateProblem(row.key, {component: event.target.value})}>
               <option value="">Выберите комплектующую</option>{rental.components.map(component => <option key={component.id} value={component.id}>{component.name} — в комплекте {component.quantity} шт.</option>)}
             </select>
-            <label>Недостающее количество<input type="number" min="1" step="1" value={row.quantity} onChange={event => updateProblem(row.key, {quantity: event.target.value})}/></label>
+            <label>Недостающее количество<input type="number" min="1" step="1" required value={row.quantity} onChange={event => updateProblem(row.key, {quantity: event.target.value})}/></label>
           </> : <label>Вид проблемы<select value={row.type} onChange={event => updateProblem(row.key, {type: event.target.value as ReturnProblemType})}>
             <option value="damage">Повреждение</option><option value="malfunction">Неисправность</option><option value="other">Другая проблема состояния</option>
           </select></label>}
-          <label>Описание проблемы<textarea value={row.description} onChange={event => updateProblem(row.key, {description: event.target.value})}/></label>
+          <label>Описание проблемы<textarea required value={row.description} onChange={event => updateProblem(row.key, {description: event.target.value})}/></label>
           <button type="button" className="return-remove" onClick={() => setRows(current => current.filter(item => item.key !== row.key))}>Убрать проблему</button>
         </fieldset>)}
         <label>Комментарий к возврату<textarea value={comment} onChange={event => setComment(event.target.value)}/></label>

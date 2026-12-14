@@ -4,8 +4,6 @@ import {ApiError} from '../../shared/api/client';
 import {getProduct} from './api';
 import {formatDecimal} from './format';
 import {PickupAvailability} from './PickupAvailability';
-import {ProductAttributes} from './ProductAttributes';
-import {ProductComponents} from './ProductComponents';
 import {ProductImage} from './ProductImage';
 import type {PickupPoint, ProductDetail} from './types';
 import {CreateReservation} from '../reservations/CreateReservation';
@@ -67,7 +65,22 @@ function ProductContent({id}: {id: number}) {
       </div>
     </div>
     <div className="product-page__sections">
-      <ProductAttributes attributes={product.attributes}/><ProductComponents components={product.components}/>
+      <section className="product-page__panel">
+        <h2>Характеристики</h2>
+        {product.attributes.length ? <dl className="product-page__attributes">
+          {product.attributes.map((row, index) => <div key={index}>
+            <dt>{row.name}</dt>
+            <dd>{row.value_boolean !== null ? (row.value_boolean ? 'Да' : 'Нет')
+              : row.value_number !== null ? formatDecimal(row.value_number) : row.value_text || 'Не указано'}
+              {row.unit && ` ${row.unit}`}</dd>
+          </div>)}
+        </dl> : <p>Характеристики пока не указаны.</p>}
+      </section>
+      {product.components.length > 0 && <section className="product-page__panel">
+        <h2>Комплектация</h2>
+        <ul className="product-page__components">{product.components.map((row, index) =>
+          <li key={index}><span>{row.name}</span><span>{row.quantity} шт.</span></li>)}</ul>
+      </section>}
     </div>
   </>;
 }

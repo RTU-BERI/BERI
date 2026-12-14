@@ -15,52 +15,33 @@ import {clearDebtOperations} from './features/rentals/operations';
 import {NotificationsPage} from './features/notifications/NotificationsPage';
 
 function AuthLayout() {
-  return <main><aside><p className="eyebrow">МЕНЬШЕ ПОКУПОК. БОЛЬШЕ ВОЗМОЖНОСТЕЙ.</p><h2>Бери для дела.<br/>Возвращай<br/><em>без забот.</em></h2><p>Нужные вещи — тогда, когда они нужны.</p><div className="graphic" aria-hidden="true"><span>Б</span><i>↗</i></div></aside><Outlet/></main>;
+  return <main><aside><p className="eyebrow">МЕНЬШЕ ПОКУПОК. БОЛЬШЕ ВОЗМОЖНОСТЕЙ.</p><h2>Бери для дела.<br/>Возвращай<br/><em>без забот.</em></h2><p>Нужные вещи — тогда, когда они нужны.</p></aside><Outlet/></main>;
 }
 
 export function App() {
   const auth = useAuth();
   const [unreadCount, setUnreadCount] = useState(0);
 
-useEffect(() => {
-  if (!auth.authenticated || auth.user?.account_type !== 'customer') {
+  const customerId = auth.authenticated && auth.user?.account_type === 'customer' ? auth.user.id : null;
+  useEffect(() => {
     setUnreadCount(0);
-    return;
-  }
-
-  let active = true;
-
-  const loadUnreadCount = async () => {
-    try {
-      const result = await getUnreadCount();
-      if (active) {
-        setUnreadCount(result.unread_count);
-      }
-    } catch {
-      if (active) {
-        setUnreadCount(0);
-      }
-    }
-  };
-
-  void loadUnreadCount();
-
-  const handleUpdate = () => {
-    void loadUnreadCount();
-  };
-
-  window.addEventListener('focus', handleUpdate);
-  window.addEventListener('notifications-updated', handleUpdate);
-
-  return () => {
-    active = false;
-    window.removeEventListener('focus', handleUpdate);
-    window.removeEventListener('notifications-updated', handleUpdate);
-  };
-}, [auth.authenticated, auth.user?.id, auth.user?.account_type]);
+    if (!customerId) return;
+    let active = true;
+    const refresh = () => void getUnreadCount().then(result => {
+      if (active) setUnreadCount(result.unread_count);
+    }).catch(() => {if (active) setUnreadCount(0);});
+    refresh();
+    window.addEventListener('focus', refresh);
+    window.addEventListener('notifications-updated', refresh);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('notifications-updated', refresh);
+    };
+  }, [customerId]);
   useEffect(() => {clearReservationOperations(); clearDebtOperations();}, [auth.user?.id]);
   return <><header><Link className="brand" to="/catalog">БЕРИ<span>на время</span></Link>
-    <nav aria-label="Основная навигация"><NavLink to="/catalog">Каталог</NavLink>{auth.authenticated && auth.user?.account_type === 'customer' && <>
+    <nav aria-label="Основная навигация"><NavLink to="/catalog">Каталог</NavLink>{customerId && <>
   <NavLink to="/my-reservations">Мои бронирования</NavLink>
   <NavLink to="/my-rentals">Мои аренды</NavLink>
   <NavLink to="/payment-methods">Способы оплаты</NavLink>

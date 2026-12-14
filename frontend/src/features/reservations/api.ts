@@ -22,7 +22,7 @@ function parseReservation(value: unknown): Reservation {
     cancelled_at: value.cancelled_at as string | null, completed_at: value.completed_at as string | null};
 }
 
-function clockFrom(metadata?: ApiMetadata): Clock {
+export function clockFrom(metadata?: ApiMetadata): Clock {
   return metadata?.serverDate !== null && metadata?.serverDate !== undefined
     ? {epoch: metadata.serverDate + metadata.roundTripMs / 2, monotonic: metadata.receivedAt, source: 'server'}
     : {epoch: Date.now(), monotonic: performance.now(), source: 'device'};

@@ -7,7 +7,7 @@ import type {Product} from '../catalog/types';
 import {getPickupPoints} from '../product/api';
 import type {PickupPoint} from '../product/types';
 import {getReservations, reservationError} from './api';
-import {ReservationAccess} from './ReservationAccess';
+import {CustomerAccess} from '../auth/CustomerAccess';
 import {ReservationCard} from './ReservationCard';
 import type {Clock, Reservation} from './types';
 import './reservations.css';
@@ -79,6 +79,6 @@ export function MyReservationsPage() {
   const auth = useAuth();
   return <main className="reservations-page"><div className="reservations-heading"><p className="eyebrow">ВАШИ ВЕЩИ НА ВРЕМЯ</p>
     <h1>Мои бронирования</h1><p>История бронирований и время для получения товара.</p></div>
-    <ReservationAccess><ReservationsList key={auth.user?.id}/></ReservationAccess>
+    <CustomerAccess><ReservationsList key={auth.user?.id}/></CustomerAccess>
   </main>;
 }

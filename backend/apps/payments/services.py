@@ -1,9 +1,11 @@
 
 """Trusted payment-attempt orchestration."""
 
+import logging
 import uuid
 from decimal import Decimal
 
+from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, models, transaction
 from django.utils import timezone
@@ -59,10 +61,8 @@ def _validate_idempotency_key(value):
     return value
 
 
-def _validate_payment_method(rental, payment_method):
-    if payment_method.pk != rental.payment_method_id:
-        raise PaymentServiceError("Payment method does not match the rental.")
-
+def _validate_payment_method(rental):
+    payment_method = rental.payment_method
     if payment_method.status != PaymentMethod.Status.ACTIVE:
         raise PaymentServiceError("Payment method is not active.")
 
@@ -79,39 +79,14 @@ def _validate_payment_method(rental, payment_method):
         raise PaymentServiceError("Payment method ownership is invalid.")
 
 
-def _get_existing_attempt(key):
-    with private_queries("default"):
-        return Payment.objects.filter(idempotency_key=key).first()
-
-
-def _check_replay(payment, rental, payment_method, amount):
+def _check_replay(payment, rental):
     if (
         payment.rental_id != rental.pk
-        or payment.payment_method_id != payment_method.pk
-        or payment.amount != amount
+        or payment.payment_method_id != rental.payment_method_id
+        or payment.amount != rental.final_amount
     ):
         raise PaymentServiceError(
             "Idempotency key was already used for another payment request."
-        )
-
-    return payment
-
-
-def _persist_new_payment(payment):
-    # Payment.save() is intentionally blocked for untrusted callers.
-    from django.db import models
-
-    with private_queries("default"):
-        models.Model.save(payment, force_insert=True)
-
-
-def _persist_payment_update(payment, **values):
-    # QuerySet.update() is intentionally blocked by the financial manager.
-    from django.db import models
-
-    with private_queries("default"):
-        models.QuerySet.update(
-            Payment.objects.filter(pk=payment.pk), **values,
         )
 
 
@@ -206,12 +181,13 @@ def create_payment_attempt(*, rental_id, idempotency_key,
                 raise PaymentServiceError("Debt history is inconsistent.") from exc
 
         payment_method = rental.payment_method
-        existing = _get_existing_attempt(key)
+        with private_queries("default"):
+            existing = Payment.objects.filter(idempotency_key=key).first()
         if existing is not None:
             # Reject a foreign global key before locking another rental's Payment.
-            _check_replay(existing, rental, payment_method, rental.final_amount)
+            _check_replay(existing, rental)
             payment = Payment.objects.select_for_update().get(pk=existing.pk)
-            _check_replay(payment, rental, payment_method, rental.final_amount)
+            _check_replay(payment, rental)
             _sync_debt(rental, payment, timezone.now())
             # Including pending: only the creator can dispatch this operation.
             return payment
@@ -227,7 +203,7 @@ def create_payment_attempt(*, rental_id, idempotency_key,
             raise PaymentServiceError("Another payment attempt is already pending.")
         if debt_id is not None and debt.status != Debt.Status.OPEN:
             raise PaymentServiceError("Debt is not open.")
-        _validate_payment_method(rental, payment_method)
+        _validate_payment_method(rental)
         # Configuration validation is local; do not reserve an undispatchable row.
         try:
             adapter = get_payment_adapter()
@@ -238,7 +214,8 @@ def create_payment_attempt(*, rental_id, idempotency_key,
                           status=Payment.Status.PENDING, created_at=timezone.now())
         try:
             payment.full_clean()
-            _persist_new_payment(payment)
+            with private_queries("default"):
+                models.Model.save(payment, force_insert=True)
         except (IntegrityError, ValidationError) as exc:
             raise PaymentServiceError("Payment attempt conflicts with an existing operation.") from exc
 
@@ -294,30 +271,28 @@ def record_payment_result(*, payment_id, result):
             for field, value in updates.items():
                 setattr(payment, field, value)
             payment.full_clean()
-            _persist_payment_update(payment, **updates)
+            with private_queries("default"):
+                models.QuerySet.update(Payment.objects.filter(pk=payment.pk), **updates)
             _sync_debt(rental, payment, now)
 
-            if result.status == Payment.Status.SUCCEEDED:
+            if payment.status != Payment.Status.PENDING:
+                if payment.status == Payment.Status.SUCCEEDED:
+                    kind = Notification.Type.PAYMENT_SUCCEEDED
+                    title = "Payment successful"
+                    message = "Your rental payment has been successfully processed."
+                else:
+                    kind = Notification.Type.PAYMENT_FAILED
+                    title = "Payment failed"
+                    message = "Your rental payment could not be processed."
                 create_notification(
                     account_id=rental.reservation.customer_account_id,
-                    notification_type=Notification.Type.PAYMENT_SUCCEEDED,
-                    title="Payment successful",
-                    message="Your rental payment has been successfully processed.",
+                    notification_type=kind,
+                    title=title,
+                    message=message,
                     event_key=f"payment:{payment.pk}:result",
                     related_object_type="payment",
                     related_object_id=payment.pk,
                 )
-            elif result.status == Payment.Status.FAILED:
-                create_notification(
-                    account_id=rental.reservation.customer_account_id,
-                    notification_type=Notification.Type.PAYMENT_FAILED,
-                    title="Payment failed",
-                    message="Your rental payment could not be processed.",
-                    event_key=f"payment:{payment.pk}:result",
-                    related_object_type="payment",
-                    related_object_id=payment.pk,
-                )
-
             return payment
     except (IntegrityError, ValidationError) as exc:
         raise PaymentServiceError("Financial result conflicts with saved history.") from exc
@@ -338,7 +313,6 @@ def settle_debt(*, customer_account_id, debt_id, idempotency_key):
 
 def initial_payment(rental_id):
     """One initial operation; callers/recovery may retry preparation, never a charge."""
-    import logging
     try:
         rental = Rental.objects.get(pk=rental_id)
         if rental.status != Rental.Status.COMPLETED or rental.final_amount <= 0:
@@ -355,7 +329,6 @@ def initial_payment(rental_id):
 
 
 def _new_test_method(customer, *, is_default):
-    from django.conf import settings
     if not settings.DEBUG:
         raise PermissionDenied("Тестовые средства недоступны.")
     method = PaymentMethod(customer_account=customer, external_id=f"test-{uuid.uuid4()}",
@@ -369,7 +342,6 @@ def _new_test_method(customer, *, is_default):
 
 def manage_payment_method(*, customer_account_id, action, method_id=None):
     """Serialize method writes with issuance/billing using Account -> Method locks."""
-    from django.conf import settings
     with transaction.atomic(), private_queries("default"):
         customer = Account.objects.select_for_update(no_key=True).filter(
             pk=customer_account_id, is_active=True, account_type=Account.AccountType.CUSTOMER,

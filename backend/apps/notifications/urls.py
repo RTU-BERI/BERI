@@ -1,21 +1,11 @@
-﻿from django.urls import path
+from django.urls import path
 
-from .views import (
-    ClientNotificationAPIView,
-    NotificationReadAPIView,
-    UnreadNotificationCountAPIView,
-)
+from .views import NotificationViewSet
 
 urlpatterns = [
-    path("notifications/", ClientNotificationAPIView.as_view(), name="notification-list"),
-    path(
-        "notifications/unread-count/",
-        UnreadNotificationCountAPIView.as_view(),
-        name="notification-unread-count",
-    ),
-    path(
-        "notifications/<uuid:pk>/read/",
-        NotificationReadAPIView.as_view(),
-        name="notification-mark-read",
-    ),
+    path("notifications/", NotificationViewSet.as_view({"get": "list"}), name="notification-list"),
+    path("notifications/unread-count/", NotificationViewSet.as_view({"get": "unread_count"}),
+         name="notification-unread-count"),
+    path("notifications/<uuid:pk>/read/", NotificationViewSet.as_view({"post": "mark_read"}),
+         name="notification-mark-read"),
 ]

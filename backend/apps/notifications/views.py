@@ -1,70 +1,25 @@
-﻿from django.core.exceptions import PermissionDenied
-from django.shortcuts import get_object_or_404
 from django.utils import timezone
-
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
-from rest_framework.views import APIView
+from rest_framework.viewsets import ReadOnlyModelViewSet
 
-from apps.accounts.access import get_active_account
-from apps.accounts.models import Account
+from apps.accounts.permissions import ClientOwnedQuerysetMixin, IsClientOwner
 
 from .models import Notification
 from .serializers import NotificationSerializer
 
 
-class ClientNotificationAPIView(APIView):
-    permission_classes = (IsAuthenticated,)
+class NotificationViewSet(ClientOwnedQuerysetMixin, ReadOnlyModelViewSet):
+    queryset = Notification.objects.order_by("-created_at")
+    serializer_class = NotificationSerializer
+    permission_classes = (IsClientOwner,)
+    owner_lookup = "account_id"
 
-    def get_account(self, request):
-        account = get_active_account(request.user)
-        if account is None or account.account_type != Account.AccountType.CUSTOMER:
-            raise PermissionDenied()
-        return account
+    def unread_count(self, request):
+        return Response({"unread_count": self.get_queryset().filter(read_at__isnull=True).count()})
 
-    def get(self, request):
-        account = self.get_account(request)
-        notifications = Notification.objects.filter(
-            account_id=account.pk
-        ).order_by("-created_at")
-
-        return Response(
-            NotificationSerializer(notifications, many=True).data
-        )
-
-
-class UnreadNotificationCountAPIView(APIView):
-    permission_classes = (IsAuthenticated,)
-
-    def get(self, request):
-        account = get_active_account(request.user)
-        if account is None or account.account_type != Account.AccountType.CUSTOMER:
-            raise PermissionDenied()
-
-        count = Notification.objects.filter(
-            account_id=account.pk,
-            read_at__isnull=True,
-        ).count()
-
-        return Response({"unread_count": count})
-
-
-class NotificationReadAPIView(APIView):
-    permission_classes = (IsAuthenticated,)
-
-    def post(self, request, pk):
-        account = get_active_account(request.user)
-        if account is None or account.account_type != Account.AccountType.CUSTOMER:
-            raise PermissionDenied()
-
-        notification = get_object_or_404(
-            Notification,
-            pk=pk,
-            account_id=account.pk,
-        )
-
+    def mark_read(self, request, pk):
+        notification = self.get_object()
         if notification.read_at is None:
             notification.read_at = timezone.now()
             notification.save(update_fields=["read_at"])
-
-        return Response(NotificationSerializer(notification).data)
+        return Response(self.get_serializer(notification).data)

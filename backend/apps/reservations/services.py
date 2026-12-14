@@ -214,150 +214,84 @@ def is_reservation_active(
     )
 
 
-@transaction.atomic
 def expire_reservation(reservation_id: UUID) -> bool:
-    """Close a due reservation and its open assignment once, keeping their history."""
-    candidate = (
-        Reservation.objects.filter(
-            pk=reservation_id,
-            status=Reservation.Status.ACTIVE,
-            expires_at__lte=timezone.now(),
-        )
-        .values("assigned_product_item_id")
-        .first()
-    )
+    """Close a due reservation and its open assignment once."""
+    return _close_reservation(reservation_id, expired=True)
+
+
+def cancel_reservation(reservation_id: UUID) -> bool:
+    """Cancel an active reservation before its deadline."""
+    return _close_reservation(reservation_id, expired=False)
+
+
+@transaction.atomic
+def _close_reservation(reservation_id, *, expired):
+    candidates = Reservation.objects.filter(pk=reservation_id, status=Reservation.Status.ACTIVE)
+    if expired:
+        candidates = candidates.filter(expires_at__lte=timezone.now())
+    candidate = candidates.values("assigned_product_item_id").first()
     if candidate is None:
         return False
+    item_id = candidate["assigned_product_item_id"]
+    if not expired and item_id is None:
+        raise ValidationError("У бронирования отсутствует назначенный экземпляр.")
 
-    # All assignment writers must lock the item before the reservation.
-    item = (
-        ProductItem.objects.select_for_update()
-        .filter(
-            pk=candidate["assigned_product_item_id"],
-        )
-        .first()
-    )
+    # Other assignment writers acquire their locks in the same order.
+    item = ProductItem.objects.select_for_update().filter(pk=item_id).first()
     reservation = Reservation.objects.select_for_update().get(pk=reservation_id)
     now = timezone.now()
-    if reservation.status != Reservation.Status.ACTIVE or is_reservation_active(
-        reservation, at=now
-    ):
+    if reservation.status != Reservation.Status.ACTIVE:
         return False
-    if item is None or reservation.assigned_product_item_id != item.pk:
-        raise ValidationError("Не удалось подтвердить назначенный экземпляр.")
+    before_deadline = is_reservation_active(reservation, at=now)
+    if expired and before_deadline:
+        return False
+    if not expired and not before_deadline:
+        raise ReservationConflict("Срок бронирования истёк.")
 
-    assignment = (
-        ReservationItemAssignment.objects.select_for_update()
-        .filter(
-            reservation=reservation,
-            product_item=item,
-            released_at__isnull=True,
-        )
-        .first()
-    )
+    if item is None or reservation.assigned_product_item_id != item.pk:
+        if expired:
+            raise ValidationError("Не удалось подтвердить назначенный экземпляр.")
+        raise ValidationError("Состояние экземпляра не позволяет отменить бронирование.")
+
+    assignment = ReservationItemAssignment.objects.select_for_update().filter(
+        reservation=reservation, product_item=item, released_at__isnull=True,
+    ).first()
     if (
-        assignment is None
-        or assignment.assigned_at > now
-        or item.pickup_point_id != reservation.pickup_point_id
-        or item.status
-        not in {ProductItem.Status.RESERVED, ProductItem.Status.UNAVAILABLE}
+        item.pickup_point_id != reservation.pickup_point_id
+        or item.status not in {ProductItem.Status.RESERVED, ProductItem.Status.UNAVAILABLE}
         or _active_rentals_for_item(item.pk).exists()
     ):
         raise ValidationError(
             "Состояние экземпляра или назначения расходится с бронью."
+            if expired else "Состояние экземпляра не позволяет отменить бронирование."
         )
-
-    assignment.released_at = now
-    models.Model.save(assignment, update_fields=("released_at",))
-    reservation.status = Reservation.Status.EXPIRED
-    reservation.completed_at = now
-    models.Model.save(reservation, update_fields=("status", "completed_at"))
-    create_notification(
-    account_id=reservation.customer_account_id,
-    notification_type=Notification.Type.RESERVATION_EXPIRED,
-    title="Reservation expired",
-    message="Your reservation period has expired.",
-    event_key=f"reservation:{reservation.pk}:expired",
-    related_object_type="reservation",
-    related_object_id=reservation.pk,
-)
-    # A damaged item stays unavailable even after its assignment is closed.
-    if item.status == ProductItem.Status.RESERVED:
-        _set_item_status(item, ProductItem.Status.AVAILABLE, now)
-    return True
-
-@transaction.atomic
-def cancel_reservation(reservation_id: UUID) -> bool:
-    """Cancel an active reservation and release its assigned item once."""
-    candidate = (
-        Reservation.objects.filter(
-            pk=reservation_id,
-            status=Reservation.Status.ACTIVE,
-        )
-        .values("assigned_product_item_id")
-        .first()
-    )
-    if candidate is None:
-        return False
-
-    item_id = candidate["assigned_product_item_id"]
-    if item_id is None:
-        raise ValidationError("У бронирования отсутствует назначенный экземпляр.")
-
-    # Lock order: item first, reservation second.
-    item = (
-        ProductItem.objects.select_for_update()
-        .filter(pk=item_id)
-        .first()
-    )
-    reservation = Reservation.objects.select_for_update().get(pk=reservation_id)
-
-    if reservation.status != Reservation.Status.ACTIVE:
-        return False
-
-    now = timezone.now()
-
-    if not is_reservation_active(reservation, at=now):
-        raise ReservationConflict("Срок бронирования истёк.")
-
-    if (
-        item is None
-        or reservation.assigned_product_item_id != item.pk
-        or item.pickup_point_id != reservation.pickup_point_id
-        or item.status
-        not in {ProductItem.Status.RESERVED, ProductItem.Status.UNAVAILABLE}
-        or _active_rentals_for_item(item.pk).exists()
-    ):
+    if assignment is None or (expired and assignment.assigned_at > now):
         raise ValidationError(
-            "Состояние экземпляра не позволяет отменить бронирование."
+            "Состояние экземпляра или назначения расходится с бронью."
+            if expired else "Не найдена активная запись назначения экземпляра."
         )
-
-    assignment = (
-        ReservationItemAssignment.objects.select_for_update()
-        .filter(
-            reservation=reservation,
-            product_item=item,
-            released_at__isnull=True,
-        )
-        .first()
-    )
-
-    if assignment is None:
-        raise ValidationError("Не найдена активная запись назначения экземпляра.")
 
     assignment.released_at = now
     models.Model.save(assignment, update_fields=("released_at",))
-
-    reservation.status = Reservation.Status.CANCELLED
-    reservation.cancelled_at = now
     reservation.completed_at = now
-    models.Model.save(
-        reservation,
-        update_fields=("status", "cancelled_at", "completed_at"),
-    )
+    if expired:
+        reservation.status = Reservation.Status.EXPIRED
+        models.Model.save(reservation, update_fields=("status", "completed_at"))
+        create_notification(
+            account_id=reservation.customer_account_id,
+            notification_type=Notification.Type.RESERVATION_EXPIRED,
+            title="Reservation expired",
+            message="Your reservation period has expired.",
+            event_key=f"reservation:{reservation.pk}:expired",
+            related_object_type="reservation",
+            related_object_id=reservation.pk,
+        )
+    else:
+        reservation.status = Reservation.Status.CANCELLED
+        reservation.cancelled_at = now
+        models.Model.save(reservation, update_fields=("status", "cancelled_at", "completed_at"))
 
-    # Damaged items must remain unavailable.
+    # Closing an assignment does not make a damaged item available.
     if item.status == ProductItem.Status.RESERVED:
         _set_item_status(item, ProductItem.Status.AVAILABLE, now)
-
     return True

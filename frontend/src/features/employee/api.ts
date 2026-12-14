@@ -40,55 +40,22 @@ export type ReplacementInput = {
   completion_reason?: string;
 };
 
-function record(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function id(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
-}
-
-function invalidResponse(): never {
-  throw new ApiError('invalid_response', 'Не удалось прочитать ответ сервера. Обновите данные.');
-}
-
 function reservationPath(reservationId: string) {
   return `/api/employee/reservations/${encodeURIComponent(reservationId)}/`;
 }
 
 export async function getEmployeeReservations(): Promise<Reservation[]> {
-  const data = await api<unknown>('/api/employee/reservations/');
-  if (!Array.isArray(data)) invalidResponse();
-  return data.map(row => {
-    if (!record(row) || typeof row.id !== 'string' || !id(row.product_id)
-      || !id(row.pickup_point_id) || typeof row.status !== 'string'
-      || typeof row.expires_at !== 'string'
-      || !(row.assigned_product_item_id === null || id(row.assigned_product_item_id))) invalidResponse();
-    // Телефон клиента из исходного ответа не сохраняется в состоянии экрана.
-    return {
-      id: row.id, product_id: row.product_id, pickup_point_id: row.pickup_point_id,
-      status: row.status, expires_at: row.expires_at,
-      assigned_product_item_id: row.assigned_product_item_id,
-    };
-  });
+  const rows = await api<Reservation[]>('/api/employee/reservations/');
+  return rows.map(({id, product_id, pickup_point_id, assigned_product_item_id, status, expires_at}) =>
+    ({id, product_id, pickup_point_id, assigned_product_item_id, status, expires_at}));
 }
 
 export async function getInspections(reservationId: string): Promise<InspectionHistory> {
-  const data = await api<unknown>(`${reservationPath(reservationId)}inspections/`);
-  if (!record(data) || data.reservation_id !== reservationId
-    || typeof data.reservation_status !== 'string' || typeof data.expires_at !== 'string'
-    || !(data.assigned_product_item_id === null || id(data.assigned_product_item_id))
-    || !(data.expected_assignment_id === null || id(data.expected_assignment_id))
-    || !Array.isArray(data.inspections)) invalidResponse();
-  for (const row of data.inspections) {
-    if (!record(row) || !id(row.id) || !id(row.product_item_id)
-      || typeof row.condition_ok !== 'boolean' || typeof row.completeness_ok !== 'boolean'
-      || !(row.comment === null || typeof row.comment === 'string')
-      || typeof row.inspected_at !== 'string' || !Array.isArray(row.problems)
-      || !row.problems.every(problem => record(problem) && typeof problem.problem_type === 'string'
-        && typeof problem.description === 'string')) invalidResponse();
+  const data = await api<InspectionHistory>(`${reservationPath(reservationId)}inspections/`);
+  if (data?.reservation_id !== reservationId || !Array.isArray(data.inspections)) {
+    throw new ApiError('invalid_response', 'Не удалось прочитать историю осмотров.');
   }
-  return data as InspectionHistory;
+  return data;
 }
 
 export function recordHealthyInspection(reservationId: string, assignmentId: number, comment: string) {
@@ -104,12 +71,13 @@ export function replaceItem(reservationId: string, input: ReplacementInput) {
 }
 
 export async function issueItem(reservationId: string, assignmentId: number): Promise<Rental> {
-  const data = await api<unknown>(`${reservationPath(reservationId)}issue/`, 'POST', {
+  const rental = await api<Rental>(`${reservationPath(reservationId)}issue/`, 'POST', {
     expected_assignment_id: assignmentId,
   });
-  if (!record(data) || typeof data.id !== 'string' || data.status !== 'active'
-    || typeof data.started_at !== 'string') invalidResponse();
-  return {id: data.id, status: data.status, started_at: data.started_at};
+  if (rental?.status !== 'active' || typeof rental.id !== 'string' || !Number.isFinite(Date.parse(rental.started_at))) {
+    throw new ApiError('invalid_response', 'Не удалось подтвердить выдачу. Обновите данные.');
+  }
+  return {id: rental.id, status: rental.status, started_at: rental.started_at};
 }
 
 export function employeeError(error: unknown): string {

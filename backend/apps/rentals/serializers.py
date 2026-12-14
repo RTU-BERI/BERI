@@ -89,3 +89,13 @@ class RentalReturnSerializer(serializers.ModelSerializer):
         fields = ("id", "reservation_id", "product_item_id", "status", "started_at",
                   "ended_at", "ended_by_employee_id", "final_amount")
         read_only_fields = fields
+
+
+class EmployeeRentalSummarySerializer(serializers.ModelSerializer):
+    product_name = serializers.CharField(source="product_item.product.name", read_only=True)
+    pickup_point_id = serializers.IntegerField(source="reservation.pickup_point_id", read_only=True)
+
+    class Meta:
+        model = Rental
+        fields = ("id", "product_item_id", "product_name", "pickup_point_id", "status", "started_at")
+        read_only_fields = fields

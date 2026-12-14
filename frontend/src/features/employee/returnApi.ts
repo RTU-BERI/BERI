@@ -37,94 +37,34 @@ export type RentalForReturn = RentalSummary & {
   return_result: ReturnResult | null;
 };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+function validateResult(result: ReturnResult, rentalId: string) {
+  if (result?.id !== rentalId || result.status !== 'completed'
+    || !Number.isFinite(Date.parse(result.ended_at)) || typeof result.final_amount !== 'string'
+    || !/^\d+\.\d{2}$/.test(result.final_amount)
+    || !['available', 'unavailable'].includes(result.item_status) || !result.inspection?.id) {
+    throw new ApiError('invalid_return_response', 'Не удалось подтвердить результат возврата.');
+  }
+  return result;
 }
 
-function isId(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+export const getActiveRentals = () => api<RentalSummary[]>('/api/employee/rentals/');
+
+export async function getRentalForReturn(rentalId: string) {
+  const data = await api<RentalForReturn>(`/api/employee/rentals/${encodeURIComponent(rentalId)}/`);
+  if (data?.id !== rentalId || !Array.isArray(data.components)
+    || !['active', 'completed'].includes(data.status)
+    || (data.status === 'completed') !== Boolean(data.return_result)) {
+    throw new ApiError('invalid_return_response', 'Не удалось прочитать данные аренды.');
+  }
+  if (data.return_result && validateResult(data.return_result, rentalId).product_item_id !== data.product_item_id) {
+    throw new ApiError('invalid_return_response', 'Экземпляр в результате возврата не совпадает с арендой.');
+  }
+  return data;
 }
 
-function isDate(value: unknown): value is string {
-  return typeof value === 'string' && Number.isFinite(Date.parse(value));
-}
-
-function isAmount(value: unknown): value is string {
-  return typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value);
-}
-
-function invalidResponse(): never {
-  throw new ApiError('invalid_return_response', 'Не удалось прочитать данные аренды. Обновите данные.');
-}
-
-function readSummary(value: unknown): RentalSummary {
-  if (!isRecord(value) || typeof value.id !== 'string' || !isId(value.product_item_id)
-    || typeof value.product_name !== 'string' || !isId(value.pickup_point_id)
-    || !['active', 'completed'].includes(String(value.status)) || !isDate(value.started_at)) invalidResponse();
-  return {
-    id: value.id, product_item_id: value.product_item_id, product_name: value.product_name,
-    pickup_point_id: value.pickup_point_id, status: value.status as RentalSummary['status'], started_at: value.started_at,
-  };
-}
-
-function readResult(value: unknown, rentalId: string): ReturnResult {
-  if (!isRecord(value) || value.id !== rentalId || value.status !== 'completed'
-    || !isId(value.product_item_id) || !isDate(value.ended_at) || !isAmount(value.final_amount)
-    || !['available', 'unavailable'].includes(String(value.item_status)) || !isRecord(value.inspection)) invalidResponse();
-  const inspection = value.inspection;
-  if (!isId(inspection.id) || !isDate(inspection.inspected_at)
-    || typeof inspection.condition_ok !== 'boolean' || typeof inspection.completeness_ok !== 'boolean'
-    || !(inspection.comment === null || typeof inspection.comment === 'string') || !Array.isArray(inspection.problems)) invalidResponse();
-  const problems = inspection.problems.map(problem => {
-    if (!isRecord(problem) || !['damage', 'malfunction', 'missing_component', 'other'].includes(String(problem.problem_type))
-      || typeof problem.description !== 'string') invalidResponse();
-    const result: ReturnProblem = {problem_type: problem.problem_type as ReturnProblemType, description: problem.description};
-    if (problem.problem_type === 'missing_component') {
-      if (!isId(problem.product_component_id) || !isId(problem.missing_quantity)) invalidResponse();
-      result.product_component_id = problem.product_component_id;
-      result.missing_quantity = problem.missing_quantity;
-    }
-    return result;
-  });
-  return {
-    id: rentalId, product_item_id: value.product_item_id, status: 'completed', ended_at: value.ended_at,
-    final_amount: value.final_amount, item_status: value.item_status as ReturnResult['item_status'],
-    inspection: {id: inspection.id, inspected_at: inspection.inspected_at,
-      condition_ok: inspection.condition_ok, completeness_ok: inspection.completeness_ok,
-      comment: inspection.comment, problems},
-  };
-}
-
-// Защищённые read-only GET: собственный ПВ и сохранённый результат возврата.
-export async function getActiveRentals(): Promise<RentalSummary[]> {
-  const data = await api<unknown>('/api/employee/rentals/');
-  if (!Array.isArray(data)) invalidResponse();
-  const rows = data.map(readSummary);
-  if (rows.some(row => row.status !== 'active') || new Set(rows.map(row => row.id)).size !== rows.length) invalidResponse();
-  return rows;
-}
-
-export async function getRentalForReturn(rentalId: string): Promise<RentalForReturn> {
-  const data = await api<unknown>(`/api/employee/rentals/${encodeURIComponent(rentalId)}/`);
-  const rental = readSummary(data);
-  if (!isRecord(data) || rental.id !== rentalId || !Array.isArray(data.components)
-    || !(data.ended_at === null || isDate(data.ended_at))
-    || !(data.final_amount === null || isAmount(data.final_amount))) invalidResponse();
-  const components = data.components.map(component => {
-    if (!isRecord(component) || !isId(component.id) || typeof component.name !== 'string' || !isId(component.quantity)) invalidResponse();
-    return {id: component.id, name: component.name, quantity: component.quantity};
-  });
-  if (new Set(components.map(component => component.id)).size !== components.length) invalidResponse();
-  const result = data.return_result === null ? null : readResult(data.return_result, rentalId);
-  if (rental.status === 'completed') {
-    if (!result || result.product_item_id !== rental.product_item_id || result.ended_at !== data.ended_at || result.final_amount !== data.final_amount) invalidResponse();
-  } else if (result !== null || data.ended_at !== null || data.final_amount !== null) invalidResponse();
-  return {...rental, ended_at: data.ended_at, final_amount: data.final_amount, components, return_result: result};
-}
-
-export async function submitReturn(rentalId: string, input: ReturnInput): Promise<ReturnResult> {
-  const data = await api<unknown>(`/api/employee/rentals/${encodeURIComponent(rentalId)}/return/`, 'POST', input);
-  return readResult(data, rentalId);
+export async function submitReturn(rentalId: string, input: ReturnInput) {
+  const result = await api<ReturnResult>(`/api/employee/rentals/${encodeURIComponent(rentalId)}/return/`, 'POST', input);
+  return validateResult(result, rentalId);
 }
 
 export function returnError(error: unknown): string {

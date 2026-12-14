@@ -1,6 +1,6 @@
 import {useEffect, useState} from 'react';
-import {Link} from 'react-router-dom';
 import {useAuth} from '../auth/AuthProvider';
+import {CustomerAccess} from '../auth/CustomerAccess';
 import {api, ApiError} from '../../shared/api/client';
 
 type Method = {id: string; brand: string | null; last4: string | null;
@@ -57,9 +57,6 @@ function Methods() {
 export function PaymentMethodsPage() {
   const auth = useAuth();
   return <main className="rentals-page"><section><h1>Способы оплаты</h1>
-    {auth.status === 'loading' || auth.loadError ? <p role="status">{auth.loadError ?? 'Проверяем сессию…'}</p>
-      : !auth.authenticated ? <p>Для управления средствами <Link to="/login" state={{returnTo: '/payment-methods'}}>войдите в аккаунт</Link>.</p>
-      : auth.user?.account_type !== 'customer' ? <p role="alert">Раздел доступен только клиентам.</p>
-      : <Methods key={auth.user.id}/>}
+    <CustomerAccess><Methods key={auth.user?.id}/></CustomerAccess>
   </section></main>;
 }

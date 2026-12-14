@@ -1,9 +1,10 @@
-from django.contrib import admin
+from django import forms
+from django.contrib import admin, messages
 from django.core.exceptions import ValidationError
-from django.db import router, transaction
+from django.db import IntegrityError, router, transaction
+from django.http import HttpResponseRedirect
+from django.urls import reverse
 
-from .admin_forms import ProductAttributeValueForm
-from .admin_support import CatalogWriteMixin, NoDeleteMixin
 from .models import (
     AttributeDefinition,
     CategoryAttribute,
@@ -13,6 +14,153 @@ from .models import (
     ProductComponent,
     ProductTariff,
 )
+
+
+class CatalogAdmin(admin.ModelAdmin):
+    """Render a failed POST as an invalid form after Django's atomic rollback.
+
+    The second rendering pass deliberately cannot save: its form clean raises
+    the recorded error. No raw SQL/driver diagnostics are returned to the user.
+    """
+
+    actions = None
+    allow_delete = True
+
+    def has_delete_permission(self, request, obj=None):
+        return self.allow_delete and super().has_delete_permission(request, obj)
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        field = super().formfield_for_foreignkey(db_field, request, **kwargs)
+        if (
+            field is not None
+            and db_field.remote_field.model._meta.app_label == "catalog"
+        ):
+            if db_field.remote_field.model._meta.model_name == "categoryattribute":
+                field.queryset = field.queryset.select_related(
+                    "category", "attribute_definition"
+                )
+                field.label_from_instance = lambda obj: (
+                    f"{obj.category.name}: {obj.attribute_definition.name} (#{obj.pk})"
+                )
+            else:
+                field.label_from_instance = lambda obj: f"{obj.name} (#{obj.pk})"
+        return field
+
+    def get_form(self, request, obj=None, **kwargs):
+        form_class = super().get_form(request, obj, **kwargs)
+        error = getattr(request, "_catalog_write_error", None)
+        if error is None:
+            return form_class
+
+        class FailedWriteForm(form_class):
+            def clean(self):
+                super().clean()
+                raise ValidationError(error)
+
+        return FailedWriteForm
+
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        try:
+            return super().changeform_view(request, object_id, form_url, extra_context)
+        except (ValidationError, IntegrityError) as error:
+            if request.method != "POST":
+                raise
+            request._catalog_write_error = (
+                error.messages
+                if isinstance(error, ValidationError)
+                else [
+                    "Данные конфликтуют с другой записью. Обновите форму и повторите ввод."
+                ]
+            )
+        try:
+            return super().changeform_view(request, object_id, form_url, extra_context)
+        finally:
+            del request._catalog_write_error
+
+    def delete_view(self, request, object_id, extra_context=None):
+        try:
+            return super().delete_view(request, object_id, extra_context)
+        except (ValidationError, IntegrityError):
+            if request.method != "POST":
+                raise
+            self.message_user(
+                request,
+                "Удаление запрещено: связанные данные изменились или защищены историей.",
+                level=messages.ERROR,
+            )
+            return HttpResponseRedirect(
+                reverse(
+                    f"admin:{self.opts.app_label}_{self.opts.model_name}_changelist",
+                    current_app=self.admin_site.name,
+                )
+            )
+
+    lock_object_on_post = True
+
+    def get_object(self, request, object_id, from_field=None):
+        obj = super().get_object(request, object_id, from_field)
+        using = router.db_for_write(self.model)
+        if (
+            obj is not None
+            and request.method == "POST"
+            and self.lock_object_on_post
+            and transaction.get_connection(using).in_atomic_block
+        ):
+            return (
+                self.model.objects.using(using)
+                .select_for_update()
+                .filter(pk=obj.pk)
+                .first()
+            )
+        return obj
+
+
+class ProductAttributeValueForm(forms.ModelForm):
+    """Select the storage slot explicitly, preserving false/zero/empty text."""
+
+    value_kind = forms.ChoiceField(
+        label="Тип значения",
+        choices=(("text", "Текст"), ("number", "Число"), ("boolean", "Да / Нет")),
+        help_text="Выберите одно поле хранения. Это не словарь data_type.",
+    )
+    value_text = forms.CharField(required=False, strip=False, widget=forms.Textarea)
+    value_boolean = forms.NullBooleanField(required=False)
+
+    class Meta:
+        model = ProductAttributeValue
+        fields = (
+            "product",
+            "category_attribute",
+            "value_kind",
+            "value_text",
+            "value_number",
+            "value_boolean",
+        )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.pk:
+            self.initial["value_kind"] = next(
+                kind
+                for kind in ("text", "number", "boolean")
+                if getattr(self.instance, "value_" + kind) is not None
+            )
+
+    def clean(self):
+        cleaned = super().clean()
+        kind = cleaned.get("value_kind")
+        if kind not in {"text", "number", "boolean"}:
+            return cleaned
+        for other in {"text", "number", "boolean"} - {kind}:
+            field = "value_" + other
+            value = cleaned.get(field)
+            if value is not None and not (other == "text" and value == ""):
+                raise ValidationError("Заполните только выбранное поле значения.")
+            cleaned[field] = None
+        selected = "value_" + kind
+        if cleaned.get(selected) is None and selected not in self.errors:
+            self.add_error(selected, "Укажите выбранное значение.")
+        return cleaned
 
 
 @admin.register(ProductCategory)
@@ -25,7 +173,8 @@ class ProductCategoryAdmin(admin.ModelAdmin):
 
 
 @admin.register(Product)
-class ProductAdmin(NoDeleteMixin, CatalogWriteMixin, admin.ModelAdmin):
+class ProductAdmin(CatalogAdmin):
+    allow_delete = False
     list_display = ("id", "name", "category", "status", "updated_at")
     search_fields = ("name", "brand", "model")
     list_filter = ("category", "status")
@@ -41,7 +190,8 @@ class ProductAdmin(NoDeleteMixin, CatalogWriteMixin, admin.ModelAdmin):
 
 
 @admin.register(AttributeDefinition)
-class AttributeDefinitionAdmin(NoDeleteMixin, CatalogWriteMixin, admin.ModelAdmin):
+class AttributeDefinitionAdmin(CatalogAdmin):
+    allow_delete = False
     list_display = ("id", "code", "name", "data_type")
     search_fields = ("code", "name")
     ordering = ("code", "id")
@@ -60,7 +210,8 @@ class AttributeDefinitionAdmin(NoDeleteMixin, CatalogWriteMixin, admin.ModelAdmi
 
 
 @admin.register(CategoryAttribute)
-class CategoryAttributeAdmin(NoDeleteMixin, CatalogWriteMixin, admin.ModelAdmin):
+class CategoryAttributeAdmin(CatalogAdmin):
+    allow_delete = False
     list_display = ("id", "category", "attribute_definition", "unit", "is_filterable")
     list_select_related = ("category", "attribute_definition")
     search_fields = (
@@ -91,7 +242,7 @@ class CategoryAttributeAdmin(NoDeleteMixin, CatalogWriteMixin, admin.ModelAdmin)
 
 
 @admin.register(ProductAttributeValue)
-class ProductAttributeValueAdmin(CatalogWriteMixin, admin.ModelAdmin):
+class ProductAttributeValueAdmin(CatalogAdmin):
     form = ProductAttributeValueForm
     list_display = (
         "id",
@@ -105,20 +256,9 @@ class ProductAttributeValueAdmin(CatalogWriteMixin, admin.ModelAdmin):
     search_fields = ("product__name", "category_attribute__attribute_definition__name")
     ordering = ("id",)
 
-    @admin.display(description="Тип значения")
-    def value_kind(self, obj):
-        for kind, label in (
-            ("text", "Текст"),
-            ("number", "Число"),
-            ("boolean", "Да / Нет"),
-        ):
-            if getattr(obj, "value_" + kind) is not None:
-                return label
-        return "—"
-
 
 @admin.register(ProductComponent)
-class ProductComponentAdmin(CatalogWriteMixin, admin.ModelAdmin):
+class ProductComponentAdmin(CatalogAdmin):
     # Component.save/delete acquire Product before Component themselves.
     lock_object_on_post = False
     list_display = ("id", "product", "name", "quantity")
@@ -142,7 +282,8 @@ class ProductComponentAdmin(CatalogWriteMixin, admin.ModelAdmin):
 
 
 @admin.register(ProductTariff)
-class ProductTariffAdmin(NoDeleteMixin, CatalogWriteMixin, admin.ModelAdmin):
+class ProductTariffAdmin(CatalogAdmin):
+    allow_delete = False
     list_display = ("id", "product", "hourly_rate", "valid_from", "valid_to")
     list_select_related = ("product",)
     search_fields = ("product__name",)

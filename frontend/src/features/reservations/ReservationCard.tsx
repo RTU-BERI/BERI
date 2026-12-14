@@ -21,11 +21,6 @@ export function ReservationCard({reservation, product, point, clock, refresh, on
   const [elapsed, setElapsed] = useState(() => Date.parse(reservation.expires_at) <= clockNow(clock));
   const [error, setError] = useState<string | null>(null);
   const pending = useRef(false);
-  const mounted = useRef(false);
-  const safeAction = useRef<HTMLButtonElement>(null);
-  const cancelButton = useRef<HTMLButtonElement>(null);
-  useEffect(() => {if (confirming) safeAction.current?.focus();}, [confirming]);
-  useEffect(() => {mounted.current = true; return () => {mounted.current = false;};}, []);
   useEffect(() => {setElapsed(Date.parse(reservation.expires_at) <= clockNow(clock));}, [clock, reservation.expires_at]);
   const canCancel = reservation.status === 'active' && !elapsed && !accepted;
   async function cancel() {
@@ -33,16 +28,14 @@ export function ReservationCard({reservation, product, point, clock, refresh, on
     pending.current = true; setBusy(true); setError(null);
     try {
       await cancelReservation(reservation.id);
-      if (!mounted.current) return;
       setAccepted(true); setConfirming(false);
       const updated = await refresh();
-      if (mounted.current && !updated) setError('Отмена принята сервером, но список не обновился. Повторите загрузку.');
+      if (!updated) setError('Отмена принята сервером, но список не обновился. Повторите загрузку.');
     } catch (e) {
-      if (!mounted.current) return;
       setError(reservationError(e)); setConfirming(false);
       if (e instanceof ApiError && [401, 403].includes(e.status)) void auth.refresh();
       if (e instanceof ApiError && [404, 409].includes(e.status)) await refresh();
-    } finally {pending.current = false; if (mounted.current) setBusy(false);}
+    } finally {pending.current = false; setBusy(false);}
   }
   const name = product?.name ?? `Товар № ${reservation.product_id}`;
   return <article className="reservation-card" aria-label={`Бронирование ${reservation.id}`}>
@@ -57,9 +50,9 @@ export function ReservationCard({reservation, product, point, clock, refresh, on
       {accepted && <p className="feedback" role="status">Отмена бронирования принята сервером.</p>}
       {error && <p className="feedback error" role="alert">{error}</p>}
       {canCancel && (confirming ? <div className="reservation-cancel"><p>Отменить бронирование?</p><div className="reservation-actions">
-        <button ref={safeAction} type="button" className="secondary-button" disabled={busy} onClick={() => {setConfirming(false); requestAnimationFrame(() => cancelButton.current?.focus());}}>Оставить бронирование</button>
+        <button type="button" className="secondary-button" disabled={busy} onClick={() => setConfirming(false)}>Оставить бронирование</button>
         <button type="button" disabled={busy} onClick={() => void cancel()}>{busy ? 'Отменяем…' : 'Отменить бронирование'}</button>
-      </div></div> : <button ref={cancelButton} type="button" className="secondary-button" onClick={() => setConfirming(true)}>Отменить бронирование</button>)}
+      </div></div> : <button type="button" className="secondary-button" onClick={() => setConfirming(true)}>Отменить бронирование</button>)}
     </div>
   </article>;
 }

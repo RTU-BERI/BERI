@@ -1,5 +1,3 @@
-﻿from django.db import IntegrityError, transaction
-
 from apps.accounts.models import Account
 
 from .models import Notification
@@ -35,18 +33,8 @@ def create_notification(
         ),
     }
 
-    try:
-        with transaction.atomic():
-            notification, created = Notification.objects.get_or_create(
-                account_id=account_id,
-                event_key=event_key,
-                defaults=defaults,
-            )
-    except IntegrityError:
-        notification = Notification.objects.get(
-            account_id=account_id,
-            event_key=event_key,
-        )
-        created = False
-
+    # Django retries the lookup on a concurrent UNIQUE conflict.
+    notification, _ = Notification.objects.get_or_create(
+        account_id=account_id, event_key=event_key, defaults=defaults,
+    )
     return notification

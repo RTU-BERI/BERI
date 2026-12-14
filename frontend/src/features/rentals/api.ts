@@ -1,7 +1,7 @@
 import {api, ApiError} from '../../shared/api/client';
-import type {Debt, PaymentStatus, Rental, RentalPayment, Settlement} from './types';
+import type {Debt, PaymentStatus, Rental, Settlement} from './types';
 import type {ApiMetadata} from '../../shared/api/client';
-import type {Clock} from '../reservations/types';
+import {clockFrom} from '../reservations/api';
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(value);
@@ -62,43 +62,9 @@ export function debtError(error: unknown): string {
   return 'Не удалось обновить данные об оплате. Повторите проверку.';
 }
 
-function parsePayment(value: unknown): RentalPayment {
-  if (!record(value) || !uuid(value.id) || !amount(value.amount) || !paymentStatus(value.status)
-    || !date(value.created_at) || !(value.status === 'pending' ? value.resolved_at === null
-      : date(value.resolved_at) && Date.parse(value.resolved_at) >= Date.parse(value.created_at))) invalid();
-  return {id: value.id, amount: value.amount, status: value.status, created_at: value.created_at,
-    resolved_at: value.resolved_at as string | null};
-}
-function parseRental(value: unknown): Rental {
-  const id = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
-  if (!record(value) || !uuid(value.id) || !uuid(value.reservation_id) || !id(value.product_id) || !id(value.pickup_point_id)
-    || !date(value.started_at) || !amount(value.hourly_rate_applied) || !Array.isArray(value.payments)
-    || !(value.final_amount === null || value.final_amount === '0.00' || amount(value.final_amount))
-    || !(value.status === 'active' ? value.ended_at === null && value.final_amount === null
-      : value.status === 'completed' && date(value.ended_at) && Date.parse(value.ended_at) >= Date.parse(value.started_at))) invalid();
-  const payments = value.payments.map(parsePayment);
-  if (new Set(payments.map(p => p.id)).size !== payments.length
-    || payments.some((p, index) => index > 0 && Date.parse(p.created_at) < Date.parse(payments[index - 1].created_at))) invalid();
-  const debt = value.debt === null ? null : parseDebt(value.debt);
-  if (debt && debt.rental_id !== value.id) invalid();
-  return {id: value.id, reservation_id: value.reservation_id, product_id: value.product_id as number, pickup_point_id: value.pickup_point_id as number,
-    status: value.status as Rental['status'], started_at: value.started_at, ended_at: value.ended_at as string | null,
-    hourly_rate_applied: value.hourly_rate_applied, final_amount: value.final_amount as string | null, payments, debt};
-}
-export async function getRentals(): Promise<{rentals: Rental[]; clock: Clock}> {
+export async function getRentals() {
   let metadata: ApiMetadata | undefined;
-  const data = await api<unknown>('/api/rentals/', 'GET', undefined, value => {metadata = value;});
-  if (!Array.isArray(data)) invalid();
-  const rentals = data.map(parseRental);
-  if (new Set(rentals.map(rental => rental.id)).size !== rentals.length) invalid();
-  const clock: Clock = metadata?.serverDate !== null && metadata?.serverDate !== undefined
-    ? {epoch: metadata.serverDate + metadata.roundTripMs / 2, monotonic: metadata.receivedAt, source: 'server'}
-    : {epoch: Date.now(), monotonic: performance.now(), source: 'device'};
-  return {rentals, clock};
-}
-export async function getRental(id: string): Promise<Rental> {
-  if (!uuid(id)) invalid();
-  const rental = parseRental(await api<unknown>(`/api/rentals/${id}/`));
-  if (rental.id !== id) invalid();
-  return rental;
+  const rentals = await api<Rental[]>('/api/rentals/', 'GET', undefined, value => {metadata = value;});
+  if (!Array.isArray(rentals)) invalid();
+  return {rentals, clock: clockFrom(metadata)};
 }

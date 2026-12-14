@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {Link, Route, Routes, useParams} from 'react-router-dom';
 import {ApiError} from '../../shared/api/client';
 import {formatDecimal} from '../product/format';
@@ -57,40 +57,31 @@ function SavedReturn({result}: {result: ReturnResult}) {
 
 function RentalReturn({rentalId}: {rentalId: string}) {
   const [rental, setRental] = useState<RentalForReturn | null>(null);
-  const [result, setResult] = useState<ReturnResult | null>(null);
+  const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const [error, setError] = useState('');
-  const requestVersion = useRef(0);
-  const mounted = useRef(false);
   const inFlight = useRef(false);
 
-  const load = useCallback(async () => {
-    const version = ++requestVersion.current;
+  useEffect(() => {
+    let active = true;
     setLoading(true);
     setError('');
-    try {
-      const data = await getRentalForReturn(rentalId);
-      if (version !== requestVersion.current || !mounted.current) return;
-      setRental(data);
-      setResult(data.return_result);
-      setNeedsRefresh(false);
-    } catch (failure) {
-      if (version === requestVersion.current && mounted.current) {
+    getRentalForReturn(rentalId).then(data => {
+      if (active) {
+        setRental(data);
+        setNeedsRefresh(false);
+      }
+    }).catch(failure => {
+      if (active) {
         setError(returnError(failure));
         setNeedsRefresh(true);
       }
-    } finally {
-      if (version === requestVersion.current && mounted.current) setLoading(false);
-    }
-  }, [rentalId]);
-
-  useEffect(() => {
-    mounted.current = true;
-    void load();
-    return () => {mounted.current = false; ++requestVersion.current;};
-  }, [load]);
+    }).finally(() => {if (active) setLoading(false);});
+    return () => {active = false;};
+  }, [rentalId, revision]);
+  const result = rental?.return_result;
 
   async function confirm(input: ReturnInput) {
     if (inFlight.current || needsRefresh || loading || !rental || rental.status !== 'active' || result) return;
@@ -100,21 +91,20 @@ function RentalReturn({rentalId}: {rentalId: string}) {
     try {
       const saved = await submitReturn(rentalId, input);
       if (saved.product_item_id !== rental.product_item_id) throw new ApiError('invalid_return_response', 'Экземпляр в ответе изменился.');
-      if (mounted.current) setResult(saved);
+      setRental({...rental, status: 'completed', return_result: saved});
     } catch (failure) {
-      if (!mounted.current) return;
       const uncertain = !(failure instanceof ApiError) || failure.status === 0 || failure.status >= 500;
       setNeedsRefresh(true);
       setError(`${returnError(failure)}${uncertain ? ' Результат возврата пока неизвестен.' : ''} Нажмите «Обновить данные», чтобы проверить состояние аренды перед новой попыткой.`);
     } finally {
       inFlight.current = false;
-      if (mounted.current) setBusy(false);
+      setBusy(false);
     }
   }
 
   return <>
     <Link to="/employee/rentals">← Активные аренды пункта выдачи</Link>
-    <div className="employee-title"><h1>Возврат и осмотр</h1><button disabled={loading || busy} onClick={() => void load()}>Обновить данные</button></div>
+    <div className="employee-title"><h1>Возврат и осмотр</h1><button disabled={loading || busy} onClick={() => setRevision(value => value + 1)}>Обновить данные</button></div>
     <p className="reservation-number">Аренда {rentalId}</p>
     {error && <p role="alert" className="feedback error">{error}</p>}
     {loading ? <p role="status">Загрузка аренды…</p> : result ? <SavedReturn result={result}/>

@@ -23,15 +23,12 @@ export function ReservationIssue({reservationId}: {reservationId: string}) {
   const [cancelIfUnavailable, setCancelIfUnavailable] = useState(false);
   const [handoverConfirmed, setHandoverConfirmed] = useState(false);
   const inFlight = useRef(false);
-  const generation = useRef(0);
 
   const load = useCallback(async () => {
-    const request = ++generation.current;
     setLoading(true);
     setError('');
     try {
       const data = await getInspections(reservationId);
-      if (request !== generation.current) return;
       setHistory(data);
       setNeedsRefresh(false);
       setConditionChecked(false);
@@ -39,18 +36,15 @@ export function ReservationIssue({reservationId}: {reservationId: string}) {
       setCompletenessChecked(false);
       setHandoverConfirmed(false);
     } catch (failure) {
-      if (request === generation.current) {
-        setError(employeeError(failure));
-        setNeedsRefresh(true);
-      }
+      setError(employeeError(failure));
+      setNeedsRefresh(true);
     } finally {
-      if (request === generation.current) setLoading(false);
+      setLoading(false);
     }
   }, [reservationId]);
 
   useEffect(() => {
     void load();
-    return () => {++generation.current;};
   }, [load]);
 
   const assignmentId = history?.expected_assignment_id;
@@ -61,7 +55,6 @@ export function ReservationIssue({reservationId}: {reservationId: string}) {
   async function perform(operation: 'inspect' | 'replace' | 'issue') {
     if (!canAct || inFlight.current || assignmentId == null) return;
     inFlight.current = true;
-    const request = generation.current;
     setBusy(true);
     setError('');
     setNotice('');
@@ -79,9 +72,8 @@ export function ReservationIssue({reservationId}: {reservationId: string}) {
         });
       } else {
         const issued = await issueItem(reservationId, assignmentId);
-        if (request === generation.current) setRental(issued);
+        setRental(issued);
       }
-      if (request !== generation.current) return;
       setNotice(operation === 'inspect' ? 'Положительный осмотр сохранён.'
         : operation === 'replace' ? 'Проблема зафиксирована. Проверьте результат подбора замены ниже.'
         : 'Выдача выполнена. Аренда началась.');
@@ -91,13 +83,10 @@ export function ReservationIssue({reservationId}: {reservationId: string}) {
       setCancelIfUnavailable(false);
       await load();
     } catch (failure) {
-      if (request === generation.current) {
-        const uncertain = !(failure instanceof ApiError) || failure.status === 0 || failure.status >= 500;
-        setError(`${employeeError(failure)} Перед следующим действием обновите данные и проверьте историю.${uncertain ? ' Результат операции мог сохраниться на сервере.' : ''}`);
-      }
+      const uncertain = !(failure instanceof ApiError) || failure.status === 0 || failure.status >= 500;
+      setError(`${employeeError(failure)} Перед следующим действием обновите данные и проверьте историю.${uncertain ? ' Результат операции мог сохраниться на сервере.' : ''}`);
     } finally {
       inFlight.current = false;
-      // load() меняет generation, поэтому занятость снимается и после успешного GET.
       setBusy(false);
     }
   }

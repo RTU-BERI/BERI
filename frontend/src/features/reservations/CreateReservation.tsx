@@ -7,7 +7,7 @@ import {formatDecimal} from '../product/format';
 import type {PickupPoint, ProductDetail} from '../product/types';
 import {formatReservationDate, getReservations, reservationError} from './api';
 import {beginOperation, forgetOperation, getOperation, sendOperation} from './operations';
-import {ReservationAccess} from './ReservationAccess';
+import {CustomerAccess} from '../auth/CustomerAccess';
 import {ReservationCountdown} from './ReservationCountdown';
 import {statusLabels} from './types';
 import type {ReservationResult} from './types';
@@ -26,8 +26,6 @@ function CreationForm({product, point, onCreated, onLock, accountId}: Props & {a
   const pending = useRef(false);
   const generation = useRef(0);
   const checking = useRef(false);
-  const confirmButton = useRef<HTMLButtonElement>(null);
-  useEffect(() => {if (confirming) confirmButton.current?.focus();}, [confirming]);
   useEffect(() => () => {++generation.current;}, []);
   useEffect(() => {onLock(busy); return () => onLock(false);}, [busy, onLock]);
 
@@ -49,12 +47,6 @@ function CreationForm({product, point, onCreated, onLock, accountId}: Props & {a
       if (e instanceof ApiError && [401, 403].includes(e.status)) void auth.refresh();
     } finally {checking.current = false;}
   }, [result, operation, auth.refresh]);
-  useEffect(() => {
-    if (!result) return;
-    const onFocus = () => {if (document.visibilityState !== 'hidden') void refreshResult();};
-    window.addEventListener('focus', onFocus); document.addEventListener('visibilitychange', onFocus);
-    return () => {window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus);};
-  }, [result, refreshResult]);
 
   async function submit() {
     if (pending.current || !point || !product.tariff) return;
@@ -93,7 +85,8 @@ function CreationForm({product, point, onCreated, onLock, accountId}: Props & {a
     <p className="reservation-id">Бронирование № {result.reservation.id}</p>
     <p>Срок действия: <time dateTime={result.reservation.expires_at}>{formatReservationDate(result.reservation.expires_at)}</time></p>
     <ReservationCountdown reservation={result.reservation} clock={result.clock} onElapsed={() => void refreshResult()}/>
-    {checkError && <div className="feedback error" role="alert">{checkError}<button type="button" onClick={() => void refreshResult()}>Повторить проверку статуса</button></div>}
+    {checkError && <p className="feedback error" role="alert">{checkError}</p>}
+    <button type="button" className="secondary-button" onClick={() => void refreshResult()}>Проверить статус</button>
     <p><Link to="/my-reservations">Мои бронирования</Link></p>
     <button type="button" className="secondary-button" onClick={() => {forgetOperation(accountId); setOperation(undefined); setResult(undefined); setConfirming(true);}}>Создать ещё одно бронирование</button>
   </div>;
@@ -112,7 +105,7 @@ function CreationForm({product, point, onCreated, onLock, accountId}: Props & {a
         {product.tariff && <p>{formatDecimal(product.tariff.hourly_rate, false)} ₽/час</p>}
       </div></div>
       <p className="reservation-muted">Бронь удерживает экземпляр на 60 минут с момента создания на сервере. Это срок получения товара, а не продолжительность аренды.</p>
-      <div className="reservation-actions"><button ref={confirmButton} type="button" disabled={busy || !point || !product.tariff} onClick={() => void submit()}>
+      <div className="reservation-actions"><button type="button" disabled={busy || !point || !product.tariff} onClick={() => void submit()}>
         {busy ? 'Бронируем…' : operation ? 'Повторить эту операцию' : 'Подтвердить бронирование'}</button>
         {!operation && <button type="button" className="secondary-button" disabled={busy} onClick={() => setConfirming(false)}>Вернуться к товару</button>}
       </div>
@@ -123,6 +116,6 @@ function CreationForm({product, point, onCreated, onLock, accountId}: Props & {a
 export function CreateReservation(props: Props) {
   const auth = useAuth();
   return <section className="reservation-create" aria-labelledby="reservation-create-title"><h2 id="reservation-create-title">Бронирование</h2>
-    <ReservationAccess><CreationForm key={auth.user?.id} {...props} accountId={auth.user?.id ?? ''}/></ReservationAccess>
+    <CustomerAccess><CreationForm key={auth.user?.id} {...props} accountId={auth.user?.id ?? ''}/></CustomerAccess>
   </section>;
 }

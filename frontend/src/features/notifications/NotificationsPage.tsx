@@ -1,85 +1,52 @@
 import {useEffect, useState} from 'react';
-import {
-  getNotifications,
-  markNotificationRead,
-  type Notification,
-} from './api';
+import {CustomerAccess} from '../auth/CustomerAccess';
+import {useAuth} from '../auth/AuthProvider';
+import {getNotifications, markNotificationRead} from './api';
+import type {Notification} from './api';
 import './notifications.css';
 
-export function NotificationsPage() {
-  const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [loading, setLoading] = useState(true);
+function NotificationList() {
+  const [rows, setRows] = useState<Notification[]>();
   const [error, setError] = useState('');
-
-  async function loadNotifications() {
-    try {
-      setError('');
-      const data = await getNotifications();
-      setNotifications(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load notifications');
-    } finally {
-      setLoading(false);
-    }
-  }
-
+  const [revision, setRevision] = useState(0);
   useEffect(() => {
-    void loadNotifications();
-  }, []);
+    let active = true;
+    setError('');
+    getNotifications().then(data => {if (active) setRows(data);})
+      .catch(() => {if (active) setError('Не удалось загрузить уведомления.');});
+    return () => {active = false;};
+  }, [revision]);
 
-  async function handleMarkRead(id: string) {
+  async function read(id: string) {
     try {
       const updated = await markNotificationRead(id);
-      setNotifications(current =>
-        current.map(item => item.id === id ? updated : item),
-      );
+      setRows(current => current?.map(row => row.id === id ? updated : row));
       window.dispatchEvent(new Event('notifications-updated'));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update notification');
+    } catch {
+      setError('Не удалось отметить уведомление. Обновите список.');
     }
   }
-
-  if (loading) {
-    return <main className="notifications-page"><p>Loading notifications...</p></main>;
-  }
-
-  return (
-    <main className="notifications-page">
-      <div className="notifications-heading">
-        <h1>Notifications</h1>
-        <span>
-          Unread: {notifications.filter(item => !item.is_read).length}
-        </span>
+  return <>
+    <div className="notifications-heading"><h1>Уведомления</h1>
+      <span>Непрочитано: {rows?.filter(row => !row.is_read).length ?? '—'}</span>
+    </div>
+    {error && <p role="alert" className="notifications-error">{error}{' '}
+      <button onClick={() => setRevision(value => value + 1)}>Обновить список</button></p>}
+    {!rows && !error && <p role="status">Загрузка уведомлений…</p>}
+    {rows?.length === 0 && <p className="notifications-empty">Уведомлений пока нет.</p>}
+    <div className="notifications-list">{rows?.map(row => <article key={row.id}
+      className={`notification-card ${row.is_read ? 'is-read' : 'is-unread'}`}>
+      <div><h2>{row.title}</h2><p>{row.message}</p>
+        <time dateTime={row.created_at}>{new Date(row.created_at).toLocaleString('ru-RU')}</time>
       </div>
+      {!row.is_read && <button onClick={() => void read(row.id)}>Отметить прочитанным</button>}
+    </article>)}</div>
+  </>;
+}
 
-      {error && <p className="notifications-error">{error}</p>}
-
-      {notifications.length === 0 ? (
-        <p className="notifications-empty">You have no notifications yet.</p>
-      ) : (
-        <div className="notifications-list">
-          {notifications.map(notification => (
-            <article
-              className={`notification-card ${notification.is_read ? 'is-read' : 'is-unread'}`}
-              key={notification.id}
-            >
-              <div>
-                <h2>{notification.title}</h2>
-                <p>{notification.message}</p>
-                <time dateTime={notification.created_at}>
-                  {new Date(notification.created_at).toLocaleString()}
-                </time>
-              </div>
-
-              {!notification.is_read && (
-                <button onClick={() => void handleMarkRead(notification.id)}>
-                  Mark as read
-                </button>
-              )}
-            </article>
-          ))}
-        </div>
-      )}
-    </main>
-  );
+export function NotificationsPage() {
+  const auth = useAuth();
+  return <main className="notifications-page">
+    <CustomerAccess><NotificationList key={auth.user?.id}/></CustomerAccess>
+  </main>;
 }
