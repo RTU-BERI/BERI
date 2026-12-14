@@ -52,6 +52,19 @@ class ReturnBillingTests(PhysicalFlow, TransactionTestCase):
         self.assertEqual(Payment.objects.filter(rental=rental).count(), 2)
         self.assertEqual(self.booking().status, "active")
 
+    @override_settings(PAYMENT_TEST_SCENARIO="failed")
+    def test_new_debt_prevents_issue_of_existing_booking(self):
+        from apps.reservations.services import ReservationConflict
+        rental = self.active_rental()
+        self.stock("SECOND")
+        self.reservation = self.booking()
+        self.assignment = self.reservation.assignments.get()
+        self.healthy_inspection()
+        self.return_item(rental)
+        with self.assertRaises(ReservationConflict):
+            self.issue()
+        self.assertEqual(Rental.objects.count(), 1)
+
     def test_parallel_debt_settlement_reuses_one_payment(self):
         rental = self.active_rental()
         with override_settings(PAYMENT_TEST_SCENARIO="failed"):

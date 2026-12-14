@@ -94,6 +94,20 @@ class PhysicalTests(PhysicalFlow, TestCase):
         self.item.refresh_from_db()
         self.assertEqual(self.item.status, "unavailable")
 
+    def test_missing_component_must_belong_to_kit_and_fit_quantity(self):
+        self.healthy_inspection()
+        rental, _ = self.issue()
+        problem = dict(problem_type="missing_component", description="Battery",
+                       product_component_id=self.component.pk, missing_quantity=2)
+        with self.assertRaises(ValidationError):
+            self.return_item(rental, completeness_ok=False, problems=[problem])
+        self.assertFalse(rental.inspections.exists())
+        problem["missing_quantity"] = 1
+        _, inspection, _ = self.return_item(rental, completeness_ok=False, problems=[problem])
+        self.assertEqual(inspection.problems.get().product_component, self.component)
+        self.item.refresh_from_db()
+        self.assertEqual(self.item.status, "unavailable")
+
     def test_wrong_point_cannot_return_active_rental(self):
         self.healthy_inspection()
         rental, _ = self.issue()

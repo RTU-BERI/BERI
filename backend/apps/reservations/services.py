@@ -37,10 +37,7 @@ class ReservationEligibilityError(ReservationConflict):
 def _check_booking_eligibility(customer_id: UUID):
     if has_open_debt(customer_id):
         raise ReservationEligibilityError("open_debt", "Чтобы забронировать товар, погасите задолженность.")
-    try:
-        method = lock_default_payment_method(customer_id)
-    except ValidationError:
-        method = None
+    method = lock_default_payment_method(customer_id)
     if method is None:
         raise ReservationEligibilityError(
             "payment_method_required",
@@ -152,27 +149,15 @@ def cancel_reservation(reservation_id: UUID) -> bool:
 
 @transaction.atomic
 def _close_reservation(reservation_id, *, expired):
-    candidates = Reservation.objects.filter(pk=reservation_id, status=Reservation.Status.ACTIVE)
-    if expired:
-        candidates = candidates.filter(expires_at__lte=timezone.now())
-    candidate = candidates.values("assigned_product_item_id").first()
-    if candidate is None:
+    reservation = Reservation.objects.select_for_update().filter(pk=reservation_id, status="active").first()
+    if not reservation:
         return False
-    item_id = candidate["assigned_product_item_id"]
-
-    # Other assignment writers acquire their locks in the same order.
-    item = ProductItem.objects.select_for_update().filter(pk=item_id).first()
-    reservation = Reservation.objects.select_for_update().get(pk=reservation_id)
+    item = ProductItem.objects.select_for_update().get(pk=reservation.assigned_product_item_id)
     now = timezone.now()
-    if reservation.status != Reservation.Status.ACTIVE:
-        return False
     if expired and reservation.expires_at > now:
         return False
     if not expired and reservation.expires_at <= now:
         raise ReservationConflict("Срок бронирования истёк.")
-
-    if item is None or reservation.assigned_product_item_id != item.pk:
-        raise ValidationError("Не удалось подтвердить назначенный экземпляр.")
 
     assignment = ReservationItemAssignment.objects.select_for_update().filter(
         reservation=reservation, product_item=item, released_at__isnull=True,
