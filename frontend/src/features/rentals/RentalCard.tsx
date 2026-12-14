@@ -4,26 +4,25 @@ import type {Product} from '../catalog/api';
 import {ProductImage} from '../product/ProductImage';
 import type {PickupPoint} from '../catalog/api';
 import {formatDecimal} from '../product/format';
-import {clockNow, formatReservationDate} from '../reservations/api';
-import type {Clock} from '../reservations/types';
+import {formatReservationDate} from '../reservations/api';
 import {PaymentState} from './PaymentState';
 import type {Rental} from './types';
 
-function Duration({rental, clock}: {rental: Rental; clock: Clock}) {
-  const [now, setNow] = useState(() => clockNow(clock));
+function Duration({rental}: {rental: Rental}) {
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    setNow(clockNow(clock));
+    setNow(Date.now());
     if (rental.status !== 'active') return;
-    const timer = window.setInterval(() => setNow(clockNow(clock)), 1000);
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [rental.status, clock]);
+  }, [rental.status]);
   const end = rental.ended_at ? Date.parse(rental.ended_at) : now;
   const seconds = Math.max(0, Math.floor((end - Date.parse(rental.started_at)) / 1000));
   return <>{Math.floor(seconds / 86400)} д {Math.floor(seconds / 3600) % 24} ч {Math.floor(seconds / 60) % 60} мин {seconds % 60} с
-    {rental.status === 'active' && <span className="rental-muted"> · ориентировочно, {clock.source === 'server' ? 'по времени сервера' : 'по времени устройства'}</span>}</>;
+    {rental.status === 'active' && <span className="rental-muted"> · ориентировочно, по часам устройства</span>}</>;
 }
 
-export function RentalCard({rental, product, point, clock}: {rental: Rental; product?: Product; point?: PickupPoint; clock: Clock}) {
+export function RentalCard({rental, product, point}: {rental: Rental; product?: Product; point?: PickupPoint}) {
   const name = product?.name ?? `Товар № ${rental.product_id}`;
   return <article className="rental-card" aria-label={`Аренда ${rental.id}`}>
     <ProductImage image={product?.image_url ?? null} name={name}/>
@@ -34,7 +33,7 @@ export function RentalCard({rental, product, point, clock}: {rental: Rental; pro
       <p className="rental-muted">{point?.address ?? 'Адрес пункта выдачи сейчас недоступен.'}</p>
       <dl><div><dt>Начало аренды</dt><dd><time dateTime={rental.started_at}>{formatReservationDate(rental.started_at)}</time></dd></div>
         {rental.ended_at && <div><dt>Окончание аренды</dt><dd><time dateTime={rental.ended_at}>{formatReservationDate(rental.ended_at)}</time></dd></div>}
-        <div><dt>Длительность</dt><dd><Duration rental={rental} clock={clock}/></dd></div>
+        <div><dt>Длительность</dt><dd><Duration rental={rental}/></dd></div>
         <div><dt>Тариф при выдаче</dt><dd>{formatDecimal(rental.hourly_rate_applied, false)} ₽/час</dd></div>
         <div><dt>Итоговая сумма</dt><dd>{rental.final_amount === null
           ? rental.status === 'active' ? 'Будет определена после возврата' : 'Итоговая стоимость недоступна'

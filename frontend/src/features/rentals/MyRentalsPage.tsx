@@ -1,44 +1,26 @@
-import {Link} from 'react-router-dom';
-import {useState} from 'react';
+import {api} from '../../shared/api/client';
 import {useLoad} from '../../shared/useLoad';
 import {useReferences} from '../catalog/api';
-import {debtError, getDebts, getRentals} from './api';
 import {DebtCard} from './DebtCard';
 import {RentalCard} from './RentalCard';
+import type {Rental} from './types';
 import './rentals.css';
 
 export function MyRentalsPage() {
   const {products, points} = useReferences();
-  const {data, loading, error, refresh} = useLoad(getRentals, () => 'Не удалось загрузить аренды.');
-  const debts = useLoad(getDebts, debtError);
-  const [busy, setBusy] = useState(false);
-  const groups = [{status: 'active', title: 'Активные аренды'}, {status: 'completed', title: 'История аренд'}] as const;
-  return <main className="rentals-page"><div className="rentals-heading"><p className="eyebrow">ВАШИ ВЕЩИ НА ВРЕМЯ</p><h1>Мои аренды</h1></div>
-  <section className="rental-history" aria-label="Ваши аренды">
-    {loading && <p className="feedback" role="status">Загрузка аренд…</p>}
-    {error && <p className="feedback error" role="alert">{error}</p>}
-    {data?.rentals.length === 0 && <div className="catalog-state"><h2>У вас пока нет аренд</h2><p>Аренда начинается после выдачи товара.</p><Link to="/my-reservations">Мои бронирования</Link></div>}
-    {data && data.rentals.length > 0 && groups.map(group => {
-      const rows = data.rentals.filter(rental => rental.status === group.status);
-      return <section key={group.status} aria-label={group.title}>
-        <h2>{group.title}</h2>
-        {rows.length === 0 && <p>Нет аренд в этом разделе.</p>}
-        {rows.map(rental => <RentalCard key={rental.id} rental={rental} clock={data.clock}
-          product={products.get(rental.product_id)}
-          point={points.get(rental.pickup_point_id)}/>)}
-      </section>;
-    })}
-    <button type="button" className="secondary-button" disabled={loading} onClick={refresh}>Обновить аренды</button>
-  </section>
-
-  <section className="rental-debts" aria-labelledby="rental-debts-title">
-    <h2 id="rental-debts-title">Тестовая оплата и долги</h2>
-    {debts.loading && <p role="status">Загрузка долгов…</p>}
-    {debts.error && <p role="alert" className="feedback error">{debts.error}</p>}
-    {debts.data?.length === 0 && <p>Долгов нет.</p>}
-    {debts.data?.map(debt => <DebtCard key={debt.id} initial={debt}
-      listRefreshing={debts.loading || busy} onBusy={setBusy} onVerified={refresh}/>)}
-    <button className="secondary-button" disabled={debts.loading || busy}
-      onClick={debts.refresh}>Обновить список долгов</button>
-  </section></main>;
+  const {data, error, loading, refresh} = useLoad(
+    () => api<Rental[]>('/api/rentals/'), () => 'Обновите историю перед следующей операцией.');
+  return <main className="rentals-page"><h1>Мои аренды</h1>
+    <button disabled={loading} onClick={refresh}>Обновить аренды и долги</button>
+    {error && <p role="alert">{error}</p>}
+    {loading && <p>Загрузка истории…</p>}
+    {data?.length === 0 && <p>У вас пока нет аренд.</p>}
+    {['active', 'completed'].map(status => <section className="rental-history" key={status}>
+      <h2>{status === 'active' ? 'Активные аренды' : 'История аренд'}</h2>
+      {data?.filter(row => row.status === status).map(row => <div key={row.id}>
+        <RentalCard rental={row} product={products.get(row.product_id)} point={points.get(row.pickup_point_id)}/>
+        {row.debt && !loading && <DebtCard debt={row.debt} refresh={refresh}/>}
+      </div>)}
+    </section>)}
+  </main>;
 }

@@ -21,19 +21,9 @@ function reservationPath(reservationId: string) {
   return `/api/employee/reservations/${encodeURIComponent(reservationId)}/`;
 }
 
-export async function getEmployeeReservations() {
-  const rows = await api<Reservation[]>('/api/employee/reservations/');
-  return rows.map(({id, product_id, pickup_point_id, status, expires_at}) =>
-    ({id, product_id, pickup_point_id, status, expires_at}));
-}
-
-export async function getInspections(reservationId: string): Promise<InspectionHistory> {
-  const data = await api<InspectionHistory>(`${reservationPath(reservationId)}inspections/`);
-  if (data?.reservation_id !== reservationId || !Array.isArray(data.inspections)) {
-    throw new ApiError('invalid_response', 'Не удалось прочитать историю осмотров.');
-  }
-  return data;
-}
+export const getEmployeeReservations = () => api<Reservation[]>('/api/employee/reservations/');
+export const getInspections = (id: string) =>
+  api<InspectionHistory>(reservationPath(id) + 'inspections/');
 
 export function inspect(id: string, assignment: number, comment: string,
                         defect?: {type: ProblemType; description: string; reason: string; decision: 'replace' | 'cancel' | 'decline'}) {
@@ -48,14 +38,8 @@ export function inspect(id: string, assignment: number, comment: string,
   });
 }
 
-export async function issueItem(reservationId: string, assignmentId: number): Promise<Rental> {
-  const rental = await api<Rental>(`${reservationPath(reservationId)}issue/`, 'POST', {
-    expected_assignment_id: assignmentId,
-  });
-  if (rental?.status !== 'active' || typeof rental.id !== 'string' || !Number.isFinite(Date.parse(rental.started_at))) {
-    throw new ApiError('invalid_response', 'Не удалось подтвердить выдачу. Обновите данные.');
-  }
-  return {id: rental.id, status: rental.status, started_at: rental.started_at};
+export function issueItem(id: string, assignment: number) {
+  return api<Rental>(reservationPath(id) + 'issue/', 'POST', {expected_assignment_id: assignment});
 }
 
 export function employeeError(error: unknown): string {
@@ -99,32 +83,8 @@ export type RentalForReturn = RentalSummary & {
   return_result: ReturnResult | null;
 };
 
-function validateResult(result: ReturnResult, rentalId: string) {
-  if (result?.id !== rentalId || result.status !== 'completed'
-    || !Number.isFinite(Date.parse(result.ended_at)) || typeof result.final_amount !== 'string'
-    || !/^\d+\.\d{2}$/.test(result.final_amount)
-    || !['available', 'unavailable'].includes(result.item_status) || !result.inspection?.id) {
-    throw new ApiError('invalid_return_response', 'Не удалось подтвердить результат возврата.');
-  }
-  return result;
-}
-
+const rentalPath = (id: string) => '/api/employee/rentals/' + encodeURIComponent(id) + '/';
 export const getActiveRentals = () => api<RentalSummary[]>('/api/employee/rentals/');
-
-export async function getRentalForReturn(rentalId: string) {
-  const data = await api<RentalForReturn>(`/api/employee/rentals/${encodeURIComponent(rentalId)}/`);
-  if (data?.id !== rentalId || !Array.isArray(data.components)
-    || !['active', 'completed'].includes(data.status)
-    || (data.status === 'completed') !== Boolean(data.return_result)) {
-    throw new ApiError('invalid_return_response', 'Не удалось прочитать данные аренды.');
-  }
-  if (data.return_result && validateResult(data.return_result, rentalId).product_item_id !== data.product_item_id) {
-    throw new ApiError('invalid_return_response', 'Экземпляр в результате возврата не совпадает с арендой.');
-  }
-  return data;
-}
-
-export async function submitReturn(rentalId: string, input: ReturnInput) {
-  const result = await api<ReturnResult>(`/api/employee/rentals/${encodeURIComponent(rentalId)}/return/`, 'POST', input);
-  return validateResult(result, rentalId);
-}
+export const getRentalForReturn = (id: string) => api<RentalForReturn>(rentalPath(id));
+export const submitReturn = (id: string, input: ReturnInput) =>
+  api<ReturnResult>(rentalPath(id) + 'return/', 'POST', input);

@@ -9,7 +9,7 @@ export function CustomerAccess({children}: {children: ReactNode}) {
     {auth.loadError ?? 'Проверяем сессию…'}
     {auth.loadError && <button type="button" onClick={() => void auth.refresh()}>Повторить проверку</button>}
   </div>;
-  if (!auth.authenticated) return <p className="feedback">{auth.notice ?? 'Для доступа'} <Link to="/login"
+  if (!auth.authenticated) return <p className="feedback">Для доступа <Link to="/login"
     state={{returnTo: location.pathname + location.search}}>войдите в аккаунт</Link>.</p>;
   if (auth.user?.account_type !== 'customer') return <p role="alert">Раздел доступен только клиентам.</p>;
   return children;

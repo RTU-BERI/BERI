@@ -17,9 +17,10 @@ const confirm = async (page: Page, repeat = false) => {
 
 test('lost response: reconcile first, same key across navigation; new key only after definitive failed', async ({page}) => {
   await mockCustomer(page);
-  await page.route('**/api/rentals/', route => route.fulfill({json: []}));
-  await page.route('**/api/debts/', route => route.fulfill({json: [debt]}));
-  await page.route(`**/api/debts/${debtId}/`, route => route.fulfill({json: debt}));
+  const rental = {id: debt.rental_id, product_id: 1, pickup_point_id: 1, status: 'completed',
+    started_at: '2026-12-01T07:00:00Z', ended_at: debt.created_at, final_amount: debt.amount,
+    hourly_rate_applied: '125.50', payments: [payment], debt};
+  await page.route('**/api/rentals/', route => route.fulfill({json: [rental]}));
   const keys: string[] = [];
   await page.route(`**/api/debts/${debtId}/settle/`, route => {
     keys.push(route.request().postDataJSON().idempotency_key);

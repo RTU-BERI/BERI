@@ -1,35 +1,46 @@
-import {useEffect, useRef} from 'react';
-import {Link} from 'react-router-dom';
+import {useState} from 'react';
 import {useLoad} from '../../shared/useLoad';
 import {useReferences} from '../catalog/api';
-import {getReservations, reservationError} from './api';
-import {ReservationCard} from './ReservationCard';
+import {ProductImage} from '../product/ProductImage';
+import {cancelReservation, formatReservationDate, getReservations, reservationError} from './api';
+import {ReservationCountdown} from './ReservationCountdown';
+import {statusLabels} from './types';
 import './reservations.css';
 
 export function MyReservationsPage() {
-  const {data, error, loading: refreshing, refresh} = useLoad(getReservations, reservationError);
-  const {products, points, detailsError} = useReferences();
-  const dueChecked = useRef(new Set<string>());
-  useEffect(() => {
-    const onFocus = () => {if (document.visibilityState !== 'hidden') void refresh();};
-    window.addEventListener('focus', onFocus);
-    document.addEventListener('visibilitychange', onFocus);
-    return () => {
-      window.removeEventListener('focus', onFocus);
-      document.removeEventListener('visibilitychange', onFocus);
-    };
-  }, [refresh]);
-  return <main className="reservations-page"><div className="reservations-heading"><p className="eyebrow">ВАШИ ВЕЩИ НА ВРЕМЯ</p><h1>Мои бронирования</h1></div>
-  <div className="reservations-list" aria-busy={refreshing}>
-    {!data && refreshing && <div className="catalog-state" role="status">Загрузка бронирований…</div>}
-    {error && <div className="feedback error" role="alert">{error}<button type="button" disabled={refreshing} onClick={() => void refresh()}>Повторить загрузку бронирований</button></div>}
-    {detailsError && data && <p className="feedback">Часть сведений о товарах или пунктах выдачи недоступна. Бронирования показаны по данным сервера.</p>}
-    {data && data.reservations.length === 0 && <div className="catalog-state"><h2>У вас пока нет бронирований</h2><p><Link to="/catalog">Перейти в каталог</Link></p></div>}
-    {data && data.reservations.map(reservation => <ReservationCard key={reservation.id} reservation={reservation}
-      product={products.get(reservation.product_id)} point={points.get(reservation.pickup_point_id)} clock={data.clock} refresh={refresh}
-      onElapsed={() => {const key = reservation.id + reservation.expires_at; if (!dueChecked.current.has(key)) {
-        dueChecked.current.add(key); void refresh();
-      }}}/>)}
-    {data && <button type="button" className="secondary-button" disabled={refreshing} onClick={() => void refresh()}>{refreshing ? 'Обновляем…' : 'Обновить бронирования'}</button>}
-  </div></main>;
+  const {data, error, loading, refresh} = useLoad(getReservations, reservationError);
+  const {products, points} = useReferences();
+  const [confirm, setConfirm] = useState('');
+  const [message, setMessage] = useState('');
+  async function cancel(id: string) {
+    if (confirm !== id) return setConfirm(id);
+    setConfirm('');
+    setMessage('');
+    try {await cancelReservation(id);}
+    catch (cause) {setMessage(reservationError(cause));}
+    await refresh();
+  }
+  return <main className="reservations-page"><h1>Мои бронирования</h1>
+    {(message || error) && <p role="alert">{message || error}</p>}
+    {data?.length === 0 && <p>У вас пока нет бронирований</p>}
+    <div className="reservations-list">{data?.map(row => {
+      const product = products.get(row.product_id);
+      const point = points.get(row.pickup_point_id);
+      const name = product?.name ?? 'Товар № ' + row.product_id;
+      return <article className="reservation-card" key={row.id}>
+        <ProductImage image={product?.image_url ?? null} name={name}/>
+        <div className="reservation-card__body"><h2>{name}</h2>
+          <p>Бронь № {row.id}</p><p>Статус: {statusLabels[row.status]}</p>
+          <p>{point?.name} · {point?.address}</p>
+          {row.status === 'active' && <>
+            <p>Получить до {formatReservationDate(row.expires_at)}</p>
+            <ReservationCountdown end={row.expires_at}/>
+            {confirm === row.id && <p>Подтвердите отмену повторным нажатием.</p>}
+            <button disabled={loading} onClick={() => cancel(row.id)}>Отменить бронирование</button>
+          </>}
+        </div>
+      </article>;
+    })}</div>
+    <button disabled={loading} onClick={refresh}>Обновить бронирования</button>
+  </main>;
 }

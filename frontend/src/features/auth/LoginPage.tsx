@@ -3,7 +3,6 @@ import type {FormEvent} from 'react';
 import {Link, Navigate, useLocation, useNavigate} from 'react-router-dom';
 import {api, ApiError} from '../../shared/api/client';
 import {useAuth} from './AuthProvider';
-import {FormFeedback} from './FormFeedback';
 
 export function LoginPage({register = false}: {register?: boolean}) {
   const auth = useAuth();
@@ -53,8 +52,7 @@ export function LoginPage({register = false}: {register?: boolean}) {
       <p>{user.phone_verified ? 'Телефон подтверждён' : 'Телефон не подтверждён.'}</p></>}
     {register && <p className="feedback">SMS не отправляется. Телефон останется неподтверждённым.</p>}
     {!user && location.state?.registered && <p role="status">Аккаунт создан. Теперь войдите с номером телефона и паролем.</p>}
-    {auth.notice && <p role="status">{auth.notice}</p>}
-    <FormFeedback error={error}/>
+    {error && <p className="feedback error" role="alert">{error.message}</p>}
     <form onSubmit={submit}>
       {!user && <>
         <label>Телефон<input type="tel" autoComplete="username" name="phone" required placeholder="+7 (999) 123-45-67"/></label>

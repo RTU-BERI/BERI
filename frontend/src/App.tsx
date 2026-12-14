@@ -9,9 +9,9 @@ import {ProductPage} from './features/product/ProductPage';
 import {useEffect, useState} from 'react';
 import {getUnreadCount} from './features/notifications/api';
 import {MyReservationsPage} from './features/reservations/MyReservationsPage';
-import {clearReservationOperations} from './features/reservations/operations';
+import {clearReservationOperations} from './features/reservations/CreateReservation';
 import {MyRentalsPage} from './features/rentals/MyRentalsPage';
-import {clearDebtOperations} from './features/rentals/operations';
+import {clearDebtOperations} from './features/rentals/DebtCard';
 import {NotificationsPage} from './features/notifications/NotificationsPage';
 
 function AuthLayout() {
@@ -27,19 +27,13 @@ export function App() {
     setUnreadCount(0);
     if (!customerId) return;
     let active = true;
-    let version = 0;
-    const refresh = () => {
-      const current = ++version;
-      void getUnreadCount().then(result => {
-        if (active && current === version) setUnreadCount(result.unread_count);
-      }).catch(() => {if (active && current === version) setUnreadCount(0);});
-    };
+    const refresh = () => getUnreadCount().then(result => {
+      if (active) setUnreadCount(result.unread_count);
+    }).catch(() => {if (active) setUnreadCount(0);});
     refresh();
-    window.addEventListener('focus', refresh);
     window.addEventListener('notifications-updated', refresh);
     return () => {
       active = false;
-      window.removeEventListener('focus', refresh);
       window.removeEventListener('notifications-updated', refresh);
     };
   }, [customerId]);
