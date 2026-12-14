@@ -22,7 +22,6 @@ class NotificationTests(Shop, TestCase):
         self.assertEqual(self.client.get("/api/notifications/unread-count/").json(), {"unread_count": 0})
 
     def test_duplicate_event_is_not_a_second_notification(self):
-        data = dict(account_id=self.customer.pk, notification_type=Notification.Type.RENTAL_RETURNED,
-                    title="Returned", message="Demo return", event_key="demo-rental:return")
-        self.assertEqual(create_notification(**data).pk, create_notification(**data).pk)
+        args = (self.customer.pk, "rental_returned", "rental", self.customer.pk, "returned", "Возврат")
+        self.assertEqual(create_notification(*args).pk, create_notification(*args).pk)
         self.assertEqual(Notification.objects.count(), 1)

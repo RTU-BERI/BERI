@@ -67,6 +67,12 @@ class CatalogTests(Shop, TestCase):
         admin = Account.objects.create_superuser(phone="+12025550106", password="test-password-only",
                                                  account_type="employee", status="demo")
         admin_browser.force_login(admin)
+        definition = AttributeDefinition.objects.create(name="Voltage", code="v", data_type="number")
+        attribute = CategoryAttribute.objects.create(category=self.category, attribute_definition=definition, is_filterable=False)
+        values = reverse("admin:catalog_productattributevalue_add")
+        fields = {"category_attribute": attribute.pk, "product": self.product.pk, "value_text": ""}
+        self.assertEqual(admin_browser.post(values, fields | {"value_number": "0"}).status_code, 302)
+        self.assertEqual(self.product.attribute_values.get().value_number, 0)
         component = reverse("admin:catalog_productcomponent_change", args=[self.component.pk])
         self.assertEqual(admin_browser.post(component, {"name": "Unsafe", "quantity": 2}).status_code, 403)
         add = reverse("admin:catalog_productcomponent_add")

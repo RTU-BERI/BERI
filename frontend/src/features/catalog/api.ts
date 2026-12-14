@@ -13,7 +13,8 @@ export type ProductDetail = Omit<Product, 'category'> & {
   components: {name: string; quantity: number}[];
   tariff: {hourly_rate: string; valid_from: string; valid_to: string | null} | null;
 };
-export type PickupPoint = {id: number; name: string; address: string; status: string};
+export type PickupPoint = {id: number; name: string; address: string; status: string;
+  working_hours: {weekday: number; opens_at: string; closes_at: string}[]};
 type ProductAvailability = {product_id: number; pickup_points: {pickup_point_id: number; available_count: number}[]};
 
 export const getCategories = () => api<Category[]>('/api/categories/');
@@ -38,6 +39,5 @@ export function useReferences() {
   return {
     products: new Map(products.data?.map(row => [row.id, row])),
     points: new Map(points.data?.map(row => [row.id, row])),
-    detailsError: products.error || points.error,
   };
 }

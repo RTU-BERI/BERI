@@ -1,7 +1,7 @@
 import {CustomerAccess} from './features/auth/CustomerAccess';
 import {PaymentMethodsPage} from './features/payment-methods/PaymentMethodsPage';
 import {EmployeePage} from './features/employee/EmployeePage';
-import {Link, Navigate, NavLink, Outlet, Route, Routes} from 'react-router-dom';
+import {Link, Navigate, NavLink, Outlet, Route, Routes, useLocation} from 'react-router-dom';
 import {LoginPage} from './features/auth/LoginPage';
 import {useAuth} from './features/auth/AuthProvider';
 import {CatalogPage} from './features/catalog/CatalogPage';
@@ -20,6 +20,7 @@ function AuthLayout() {
 
 export function App() {
   const auth = useAuth();
+  const {pathname} = useLocation();
   const [unreadCount, setUnreadCount] = useState(0);
 
   const customerId = auth.authenticated && auth.user?.account_type === 'customer' ? auth.user.id : null;
@@ -36,7 +37,7 @@ export function App() {
       active = false;
       window.removeEventListener('notifications-updated', refresh);
     };
-  }, [customerId]);
+  }, [customerId, pathname]);
   useEffect(() => {clearReservationOperations(); clearDebtOperations();}, [auth.user?.id]);
   return <><header><Link className="brand" to="/catalog">БЕРИ<span>на время</span></Link>
     <nav aria-label="Основная навигация"><NavLink to="/catalog">Каталог</NavLink>{customerId && <>

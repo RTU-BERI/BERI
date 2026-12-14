@@ -32,6 +32,7 @@ function CreationForm({product, point, onCreated, onLock}: Props) {
       requests.delete(key);
       setResult(row);
       onCreated();
+      window.dispatchEvent(new Event('notifications-updated'));
     } catch (cause) {
       if (cause instanceof ApiError && cause.status >= 400 && cause.status < 500) requests.delete(key);
       setError(reservationError(cause));

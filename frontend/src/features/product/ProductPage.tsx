@@ -58,6 +58,9 @@ function ProductContent({id}: {id: number}) {
           {stock.error && <div role="alert">{stock.error}<button onClick={stock.refresh}>Обновить наличие</button></div>}
           {points?.length === 0 && <p>Пункты выдачи пока не добавлены.</p>}
           {selectedPoint && <><p className="product-page__address">{selectedPoint.address}</p>
+            {selectedPoint.working_hours?.map(row => <p key={row.weekday}>
+              {['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'][row.weekday - 1]} · {row.opens_at.slice(0, 5)}–{row.closes_at.slice(0, 5)}
+            </p>)}
             <p className="feedback" role="status">{count === undefined ? 'Данные о наличии недоступны.'
               : count === 0 ? 'Нет в наличии' : `Свободных экземпляров: ${count}`}</p></>}
         </section>

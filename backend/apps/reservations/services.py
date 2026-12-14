@@ -1,6 +1,6 @@
 """Transactional creation and expiry of reservations on PostgreSQL."""
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 from uuid import UUID
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -13,7 +13,6 @@ from apps.inventory.models import ProductItem
 from apps.payments.services import has_open_debt, lock_default_payment_method
 from apps.pickup_points.models import PickupPoint
 from apps.rentals.models import Rental
-from apps.notifications.models import Notification
 from apps.notifications.services import create_notification
 
 from .models import Reservation, ReservationItemAssignment
@@ -111,30 +110,17 @@ def create_reservation(*, customer_account_id: UUID, product_id: int,
         reservation.save(force_insert=True)
         assignment.save(force_insert=True)
     except IntegrityError as error:
-        constraint = getattr(getattr(error.__cause__, "diag", None), "constraint_name", None)
-        if constraint == "product_item_one_open_assignment":
-            raise ReservationConflict("Экземпляр уже закреплён за другой бронью.") from error
-        if constraint == "reservation_pkey":
-            raise ReservationConflict("UUID запроса уже использован.") from error
-        raise
+        raise ReservationConflict("Запрос или экземпляр уже занят.") from error
     _set_item_status(item, ProductItem.Status.RESERVED, now)
     create_notification(
-        account_id=account.pk, notification_type=Notification.Type.RESERVATION_CONFIRMED,
-        title="Reservation confirmed", message="Your reservation has been successfully created.",
-        event_key=f"reservation:{reservation.pk}:confirmed",
-        related_object_type="reservation", related_object_id=reservation.pk,
+        account.pk, "reservation_confirmed", "reservation", reservation.pk, "confirmed",
+        "Заберите товар в течение 60 минут.",
     )
     return reservation
 
 
-def is_reservation_active(
-    reservation: Reservation, *, at: datetime | None = None
-) -> bool:
-    """Check the status and deadline on a fresh record, under the caller's write locks."""
-    at = timezone.now() if at is None else at
-    return (
-        reservation.status == Reservation.Status.ACTIVE and at < reservation.expires_at
-    )
+def is_reservation_active(reservation, *, at):
+    return reservation.status == "active" and at < reservation.expires_at
 
 
 def expire_reservation(reservation_id: UUID) -> bool:
@@ -175,13 +161,8 @@ def _close_reservation(reservation_id, *, expired):
         reservation.status = Reservation.Status.EXPIRED
         reservation.save(update_fields=("status", "completed_at"))
         create_notification(
-            account_id=reservation.customer_account_id,
-            notification_type=Notification.Type.RESERVATION_EXPIRED,
-            title="Reservation expired",
-            message="Your reservation period has expired.",
-            event_key=f"reservation:{reservation.pk}:expired",
-            related_object_type="reservation",
-            related_object_id=reservation.pk,
+            reservation.customer_account_id, "reservation_expired", "reservation", reservation.pk, "expired",
+            "Срок получения товара истёк.",
         )
     else:
         reservation.status = Reservation.Status.CANCELLED

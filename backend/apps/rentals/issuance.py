@@ -4,7 +4,6 @@ from django.utils import timezone
 from apps.accounts.models import Account
 from apps.catalog.models import ProductTariff
 from apps.inventory.models import ProductItem
-from apps.notifications.models import Notification
 from apps.notifications.services import create_notification
 from apps.payments.services import has_open_debt, lock_default_payment_method
 from apps.reservations.models import Reservation
@@ -60,12 +59,7 @@ def start_rental(*, actor_account_id, reservation_id, expected_assignment_id):
     assignment.save(update_fields=("released_at",))
     _set_item_status(item, ProductItem.Status.RENTED, now)
     create_notification(
-        account_id=customer.pk,
-        notification_type=Notification.Type.RENTAL_ISSUED,
-        title="Rental issued",
-        message="Your rental has been successfully issued.",
-        event_key=f"rental:{rental.pk}:issued",
-        related_object_type="rental",
-        related_object_id=rental.pk,
+        customer.pk, "rental_issued", "rental", rental.pk, "issued",
+        "Проверьте время начала и тариф в разделе «Мои аренды».",
     )
     return rental, True

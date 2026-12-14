@@ -11,6 +11,9 @@ class ProductCategory(models.Model):
     id = models.BigAutoField(primary_key=True)
     name = models.CharField(max_length=100, unique=True)
 
+    def __str__(self):
+        return self.name
+
     class Meta:
         db_table = "product_category"
 
@@ -21,6 +24,9 @@ class AttributeDefinition(models.Model):
     name = models.CharField(max_length=150)
     # The data-type vocabulary is deferred; there is no product default.
     data_type = models.CharField(max_length=20)
+
+    def __str__(self):
+        return self.name
 
     class Meta:
         db_table = "attribute_definition"
@@ -38,6 +44,9 @@ class Product(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    def __str__(self):
+        return self.name
+
     class Meta:
         db_table = "product"
         base_manager_name = "objects"
@@ -51,6 +60,9 @@ class CategoryAttribute(models.Model):
         AttributeDefinition, on_delete=models.PROTECT, related_name="category_attributes")
     unit = models.CharField(max_length=50, null=True, blank=True)
     is_filterable = models.BooleanField()
+
+    def __str__(self):
+        return f"{self.category} · {self.attribute_definition}"
 
     class Meta:
         db_table = "category_attribute"
@@ -94,6 +106,7 @@ class ProductAttributeValue(models.Model):
         ]
 
     def clean(self):
+        self.value_text = self.value_text or None
         values = (self.value_text, self.value_number, self.value_boolean)
         if sum(value is not None for value in values) != 1:
             raise ValidationError("Заполните одно значение характеристики.")

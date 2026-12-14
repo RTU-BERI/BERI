@@ -1,6 +1,5 @@
 """Confirm a physical return and preserve the inspection and pricing history."""
 
-from functools import partial
 from apps.payments.services import initial_payment
 
 from django.core.exceptions import ValidationError
@@ -15,7 +14,6 @@ from apps.reservations.models import Reservation, ReservationItemAssignment
 from apps.reservations.services import ReservationConflict, _set_item_status
 from .models import Inspection, Rental
 from .pricing import calculate_rental_cost
-from apps.notifications.models import Notification
 from apps.notifications.services import create_notification
 from .services import (
     INSPECT_PERMISSIONS,
@@ -111,13 +109,8 @@ def complete_return(*, actor_account_id, rental_id, condition_ok, completeness_o
     reason = "return_inspection_failed" if item_status == ProductItem.Status.UNAVAILABLE else None
     _set_item_status(item, item_status, ended_at, reason=reason)
     create_notification(
-        account_id=reservation.customer_account_id,
-        notification_type=Notification.Type.RENTAL_RETURNED,
-        title="Rental returned",
-        message="Your rental has been successfully returned.",
-        event_key=f"rental:{rental.pk}:returned",
-        related_object_type="rental",
-        related_object_id=rental.pk,
+        reservation.customer_account_id, "rental_returned", "rental", rental.pk, "returned",
+        "Проверьте итоговую стоимость в разделе «Мои аренды».",
     )
-    transaction.on_commit(partial(initial_payment, rental.pk))
+    transaction.on_commit(lambda: initial_payment(rental.pk))
     return rental, inspection, True

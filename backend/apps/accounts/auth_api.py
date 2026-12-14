@@ -23,9 +23,12 @@ lock = Lock()
 
 
 def demo_available(request):
-    return (settings.DEBUG and settings.BERI_LOCAL_BIND_CONFIRMED and settings.BERI_DEMO_REGISTRATION_ENABLED
-            and settings.ALLOWED_HOSTS and set(settings.ALLOWED_HOSTS) <= {"localhost", "127.0.0.1", "[::1]"}
-            and ipaddress.ip_address(request.META["REMOTE_ADDR"]).is_loopback)
+    try:
+        local = ipaddress.ip_address(request.META.get("REMOTE_ADDR")).is_loopback
+    except ValueError:
+        return False
+    return (local and settings.DEBUG and settings.BERI_LOCAL_BIND_CONFIRMED and settings.BERI_DEMO_REGISTRATION_ENABLED
+            and settings.ALLOWED_HOSTS and set(settings.ALLOWED_HOSTS) <= {"localhost", "127.0.0.1", "[::1]"})
 
 
 def limit(kind, identity, count, seconds):
@@ -49,6 +52,8 @@ class Credentials(serializers.Serializer):
         return normalize_phone(value)
 
     def validate(self, data):
+        if any(not isinstance(value, str) for value in self.initial_data.values()):
+            raise serializers.ValidationError("Укажите телефон и пароль текстом.")
         if set(self.initial_data) - set(self.fields):
             raise serializers.ValidationError("Переданы лишние поля.")
         return data

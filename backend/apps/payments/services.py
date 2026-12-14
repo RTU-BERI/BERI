@@ -44,10 +44,8 @@ def _result(payment, status):
     payment.save()
     success = status == "succeeded"
     create_notification(
-        account_id=owner, notification_type=f"payment_{status}",
-        title="Оплата прошла" if success else "Оплата отклонена",
-        message=f"Учебная оплата на сумму {payment.amount} ₽.",
-        event_key=f"payment:{payment.pk}:result", related_object_type="payment", related_object_id=payment.pk,
+        owner, f"payment_{status}", "payment", payment.pk, "result",
+        f"Учебная оплата на сумму {payment.amount} ₽.",
     )
     if success:
         Debt.objects.filter(rental=rental, status="open").update(status="paid", settled_at=now)
@@ -56,9 +54,8 @@ def _result(payment, status):
             rental=rental, defaults={"amount": payment.amount, "status": "open", "created_at": now})
         if created:
             create_notification(
-                account_id=owner, notification_type="debt_created", title="Задолженность",
-                message=f"К погашению {debt.amount} ₽.", event_key=f"debt:{debt.pk}:created",
-                related_object_type="debt", related_object_id=debt.pk,
+                owner, "debt_created", "debt", debt.pk, "created",
+                f"К погашению {debt.amount} ₽.",
             )
 
 
