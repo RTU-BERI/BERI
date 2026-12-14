@@ -1,5 +1,8 @@
 """Shared save and validation helpers for catalogue and inventory history."""
 
+from django.contrib.postgres.constraints import ExclusionConstraint
+from django.contrib.postgres.fields import DateTimeRangeField, RangeBoundary, RangeOperators
+from django.core.exceptions import ValidationError
 from django.db import models, router
 from django.db.utils import NotSupportedError
 
@@ -71,3 +74,45 @@ def _full_clean_using(instance, using):
         instance.full_clean()
     finally:
         instance._state.db = previous_database
+
+def period_constraints(owner, prefix):
+    """Один полуоткрытый интервал [valid_from, valid_to) на момент времени."""
+    period = models.Func(models.F("valid_from"), models.F("valid_to"), RangeBoundary(),
+                         function="TSTZRANGE", output_field=DateTimeRangeField())
+    return [
+        models.CheckConstraint(
+            condition=models.Q(valid_to__isnull=True) | models.Q(valid_to__gt=models.F("valid_from")),
+            name=prefix + "_valid_period",
+        ),
+        ExclusionConstraint(
+            name=prefix + "_no_overlap",
+            expressions=[(owner, RangeOperators.EQUAL), (period, RangeOperators.OVERLAPS)],
+        ),
+    ]
+
+
+def validate_period(instance, immutable, extra_fields=()):
+    """Проверяем даты до EXCLUDE. Менять можно только конец открытого периода."""
+    errors = {}
+    for name in ("valid_from", "valid_to", *extra_fields):
+        try:
+            field = instance._meta.get_field(name)
+            setattr(instance, name, field.clean(getattr(instance, name), instance))
+        except ValidationError as error:
+            errors[name] = error
+    if not {"valid_from", "valid_to"}.intersection(errors):
+        if instance.valid_to is not None and instance.valid_to <= instance.valid_from:
+            errors["valid_to"] = "The end must be later than the start."
+    if errors:
+        raise ValidationError(errors)
+    stored = _stored_instance(instance, _validation_database(instance))
+    if stored:
+        for name in (*immutable, "valid_from"):
+            key = instance._meta.get_field(name).attname
+            if getattr(instance, key) != getattr(stored, key):
+                errors[name] = "Saved history is immutable."
+        if stored.valid_to is not None and instance.valid_to != stored.valid_to:
+            errors["valid_to"] = "A closed period is immutable."
+    if errors:
+        raise ValidationError(errors)
+    return stored

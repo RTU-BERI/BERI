@@ -1,28 +1,18 @@
 from django.apps import apps
-from django.contrib.postgres.constraints import ExclusionConstraint
-from django.contrib.postgres.fields import (
-    DateTimeRangeField,
-    RangeBoundary,
-    RangeOperators,
-)
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models, transaction
 from django.db.utils import NotSupportedError
 
 from apps.model_writes import (
+    HistoryQuerySet, ValidatedQuerySet, period_constraints, validate_period,
     _full_clean_using,
     _save_options,
     _stored_instance,
     _validation_database,
 )
 
-from apps.model_writes import HistoryQuerySet, ValidatedQuerySet
-from .validators import (
-    MAX_HOURLY_RATE,
-    validate_positive_hourly_rate,
-    validate_product_status,
-)
+from .validators import (MAX_HOURLY_RATE, validate_positive_hourly_rate, validate_product_status)
 
 
 class ProductCategory(models.Model):
@@ -58,23 +48,37 @@ def _reject_omitted_changes(instance, stored, update_fields, protected_fields):
         raise ValidationError(errors)
 
 
-class Product(models.Model):
+class CatalogRecord(models.Model):
+    """Блокировка строки и проверка частичной записи для редактируемых данных каталога."""
+    objects = ValidatedQuerySet.as_manager()
+
+    class Meta:
+        abstract = True
+
+    def lock_for_save(self, using):
+        return _stored_instance(self, using, lock=True)
+
+    def save(self, *args, **kwargs):
+        using, options = _save_options(self, args, kwargs)
+        with transaction.atomic(using=using):
+            stored = self.lock_for_save(using)
+            _full_clean_using(self, using)
+            _reject_omitted_changes(self, stored, options.get("update_fields"), self.protected_fields)
+            return super().save(**options)
+
+
+class Product(CatalogRecord):
+    protected_fields = ("category",)
     id = models.BigAutoField(primary_key=True)
-    category = models.ForeignKey(
-        ProductCategory, on_delete=models.PROTECT, related_name="products"
-    )
+    category = models.ForeignKey(ProductCategory, on_delete=models.PROTECT, related_name="products")
     name = models.CharField(max_length=200)
     description = models.TextField()
     image_url = models.TextField(null=True, blank=True)
     brand = models.CharField(max_length=100, null=True, blank=True)
     model = models.CharField(max_length=100, null=True, blank=True)
-    status = models.CharField(
-        max_length=20, validators=[validate_product_status]
-    )
+    status = models.CharField(max_length=20, validators=[validate_product_status])
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
-
-    objects = ValidatedQuerySet.as_manager()
 
     class Meta:
         db_table = "product"
@@ -91,22 +95,11 @@ class Product(models.Model):
                 product_id=self.pk
             ).exists()
         ):
-            raise ValidationError(
-                {"category": "A product with values cannot change category."}
-            )
-
-    def save(self, *args, **kwargs):
-        using, options = _save_options(self, args, kwargs)
-        with transaction.atomic(using=using):
-            stored = _stored_instance(self, using, lock=True)
-            _full_clean_using(self, using)
-            _reject_omitted_changes(
-                self, stored, options.get("update_fields"), ("category",)
-            )
-            return super().save(**options)
+            raise ValidationError({"category": "A product with values cannot change category."})
 
 
-class CategoryAttribute(models.Model):
+class CategoryAttribute(CatalogRecord):
+    protected_fields = ("category",)
     id = models.BigAutoField(primary_key=True)
     category = models.ForeignKey(
         ProductCategory,
@@ -120,8 +113,6 @@ class CategoryAttribute(models.Model):
     )
     unit = models.CharField(max_length=50, null=True, blank=True)
     is_filterable = models.BooleanField()
-
-    objects = ValidatedQuerySet.as_manager()
 
     class Meta:
         db_table = "category_attribute"
@@ -144,38 +135,21 @@ class CategoryAttribute(models.Model):
                 category_attribute_id=self.pk
             ).exists()
         ):
-            raise ValidationError(
-                {"category": "An assigned attribute cannot change category."}
-            )
-
-    def save(self, *args, **kwargs):
-        using, options = _save_options(self, args, kwargs)
-        with transaction.atomic(using=using):
-            stored = _stored_instance(self, using, lock=True)
-            _full_clean_using(self, using)
-            _reject_omitted_changes(
-                self, stored, options.get("update_fields"), ("category",)
-            )
-            return super().save(**options)
+            raise ValidationError({"category": "An assigned attribute cannot change category."})
 
 
-class ProductAttributeValue(models.Model):
+class ProductAttributeValue(CatalogRecord):
+    protected_fields = ("product", "category_attribute", "value_text", "value_number", "value_boolean")
     id = models.BigAutoField(primary_key=True)
-    product = models.ForeignKey(
-        Product, on_delete=models.PROTECT, related_name="attribute_values"
-    )
+    product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="attribute_values")
     category_attribute = models.ForeignKey(
         CategoryAttribute,
         on_delete=models.PROTECT,
         related_name="product_values",
     )
     value_text = models.TextField(null=True, blank=True)
-    value_number = models.DecimalField(
-        max_digits=20, decimal_places=6, null=True, blank=True
-    )
+    value_number = models.DecimalField(max_digits=20, decimal_places=6, null=True, blank=True)
     value_boolean = models.BooleanField(null=True, blank=True)
-
-    objects = ValidatedQuerySet.as_manager()
 
     class Meta:
         db_table = "product_attribute_value"
@@ -218,64 +192,29 @@ class ProductAttributeValue(models.Model):
                 queryset = queryset.select_for_update()
             try:
                 parent = queryset.get(pk=getattr(self, field.attname))
-            except (
-                model.DoesNotExist,
-                ValidationError,
-                ValueError,
-                TypeError,
-            ):
-                raise ValidationError(
-                    {name: "Choose an existing related object."}
-                ) from None
+            except (model.DoesNotExist, ValidationError, ValueError, TypeError):
+                raise ValidationError({name: "Choose an existing related object."}) from None
             parents.append(parent)
         return parents
 
     def clean(self):
         super().clean()
-        if sum(
-            value is not None
-            for value in (
-                self.value_text, self.value_number, self.value_boolean
-            )
-        ) != 1:
-            raise ValidationError(
-                {"value_text": "Provide exactly one non-NULL attribute value."}
-            )
-        product, category_attribute = self._parents(_validation_database(self))
-        if product.category_id != category_attribute.category_id:
-            raise ValidationError(
-                {
-                    "category_attribute":
-                        "The attribute must match the product category."
-                }
-            )
+        values = (self.value_text, self.value_number, self.value_boolean)
+        if sum(value is not None for value in values) != 1:
+            raise ValidationError({"value_text": "Provide exactly one non-NULL attribute value."})
+        product, attribute = self._parents(_validation_database(self))
+        if product.category_id != attribute.category_id:
+            raise ValidationError({"category_attribute": "The attribute must match the product category."})
 
-    def save(self, *args, **kwargs):
-        using, options = _save_options(self, args, kwargs)
-        with transaction.atomic(using=using):
-            stored = _stored_instance(self, using, lock=True)
-            self._parents(using, lock=True)
-            _full_clean_using(self, using)
-            _reject_omitted_changes(
-                self,
-                stored,
-                options.get("update_fields"),
-                (
-                    "product",
-                    "category_attribute",
-                    "value_text",
-                    "value_number",
-                    "value_boolean",
-                ),
-            )
-            return super().save(**options)
+    def lock_for_save(self, using):
+        stored = super().lock_for_save(using)
+        self._parents(using, lock=True)
+        return stored
 
 
 class ProductComponent(models.Model):
     id = models.BigAutoField(primary_key=True)
-    product = models.ForeignKey(
-        Product, on_delete=models.PROTECT, related_name="components"
-    )
+    product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="components")
     name = models.CharField(max_length=150)
     quantity = models.IntegerField(validators=[MinValueValidator(1)])
 
@@ -297,9 +236,7 @@ class ProductComponent(models.Model):
         if inspection._base_manager.using(using).filter(
             product_item__product_id__in=product_ids
         ).exists():
-            raise ValidationError(
-                "A product's component set is frozen after its first inspection."
-            )
+            raise ValidationError("A product's component set is frozen after its first inspection.")
 
     def _locked_source(self, using, target_product=None):
         """Lock parents before this component; never follow a stale reparent."""
@@ -347,11 +284,10 @@ class ProductComponent(models.Model):
             return super().delete(using=using, keep_parents=keep_parents)
 
 
-class ProductTariff(models.Model):
+class ProductTariff(CatalogRecord):
+    protected_fields = ("valid_to",)
     id = models.BigAutoField(primary_key=True)
-    product = models.ForeignKey(
-        Product, on_delete=models.PROTECT, related_name="tariffs"
-    )
+    product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="tariffs")
     hourly_rate = models.DecimalField(
         max_digits=12,
         decimal_places=2,
@@ -373,80 +309,15 @@ class ProductTariff(models.Model):
                 ),
                 name="product_tariff_rate_positive_finite",
             ),
-            models.CheckConstraint(
-                condition=(
-                    models.Q(valid_to__isnull=True)
-                    | models.Q(valid_to__gt=models.F("valid_from"))
-                ),
-                name="product_tariff_valid_period",
-            ),
-            ExclusionConstraint(
-                name="product_tariff_no_overlap",
-                expressions=[
-                    ("product", RangeOperators.EQUAL),
-                    (
-                        models.Func(
-                            models.F("valid_from"),
-                            models.F("valid_to"),
-                            RangeBoundary(),
-                            function="TSTZRANGE",
-                            output_field=DateTimeRangeField(),
-                        ),
-                        RangeOperators.OVERLAPS,
-                    ),
-                ],
-            ),
+            *period_constraints("product", "product_tariff"),
         ]
 
     def clean(self):
-        super().clean()
-        errors = {}
-        for name in ("hourly_rate", "valid_from", "valid_to"):
-            try:
-                field = self._meta.get_field(name)
-                value = field.clean(getattr(self, name), self)
-                setattr(self, name, value)
-            except ValidationError as error:
-                errors[name] = error
-        if (
-            "valid_from" not in errors
-            and "valid_to" not in errors
-            and self.valid_to is not None
-            and self.valid_to <= self.valid_from
-        ):
-            errors["valid_to"] = "The end must be later than the start."
-        if errors:
-            # Field errors exclude invalid bounds from ExclusionConstraint SQL.
-            raise ValidationError(errors)
-        stored = _stored_instance(self, _validation_database(self))
-        if stored is None:
-            return
-        for name in ("product", "hourly_rate", "valid_from", "created_at"):
-            field = self._meta.get_field(name)
-            if getattr(self, field.attname) != getattr(stored, field.attname):
-                errors[name] = "A saved tariff version is immutable."
-        if stored.valid_to is not None and self.valid_to != stored.valid_to:
-            errors["valid_to"] = "A closed tariff period cannot be changed."
-        if self.valid_to is not None and self.valid_to != stored.valid_to:
-            rental = apps.get_model("rentals", "Rental")
-            # Supported issuance locks this tariff before inserting Rental.
-            # Do not lock Rental here: payment/issuance locks flow toward it.
-            if rental._base_manager.using(_validation_database(self)).filter(
-                tariff_id=stored.pk, started_at__gte=self.valid_to
-            ).exists():
-                errors["valid_to"] = "The tariff must still cover every recorded rental start."
-        if errors:
-            raise ValidationError(errors)
-
-    def save(self, *args, **kwargs):
-        using, options = _save_options(self, args, kwargs)
-        with transaction.atomic(using=using):
-            stored = _stored_instance(self, using, lock=True)
-            _full_clean_using(self, using)
-            _reject_omitted_changes(
-                self, stored, options.get("update_fields"), ("valid_to",)
-            )
-            return super().save(**options)
+        stored = validate_period(self, ("product", "hourly_rate", "created_at"), ("hourly_rate",))
+        if stored and self.valid_to is not None and self.valid_to != stored.valid_to:
+            # Выдача блокирует тот же тариф. Каждая прошлая выдача должна остаться внутри периода.
+            if stored.rentals.using(_validation_database(self)).filter(started_at__gte=self.valid_to).exists():
+                raise ValidationError({"valid_to": "The tariff must still cover every recorded rental start."})
 
     def delete(self, using=None, keep_parents=False):
         raise NotSupportedError("Tariff versions cannot be deleted.")

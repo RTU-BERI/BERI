@@ -21,33 +21,18 @@ class ProductCategorySerializer(serializers.ModelSerializer):
 
 
 class ProductListSerializer(serializers.ModelSerializer):
-    """Краткая карточка для списка товаров."""
-
     class Meta:
         model = Product
-        fields = (
-            "id",
-            "name",
-            "category",
-            "status",
-            "image_url",
-            "brand",
-            "model",
-        )
+        fields = ("id", "name", "category", "status", "image_url", "brand", "model")
         read_only_fields = fields
 
 
 class ProductAttributeValueSerializer(serializers.ModelSerializer):
-    """Значение характеристики."""
-
     name = serializers.CharField(
         source="category_attribute.attribute_definition.name",
         read_only=True,
     )
-    unit = serializers.CharField(
-        source="category_attribute.unit",
-        read_only=True,
-    )
+    unit = serializers.CharField(source="category_attribute.unit", read_only=True)
 
     class Meta:
         model = ProductAttributeValue
@@ -56,8 +41,6 @@ class ProductAttributeValueSerializer(serializers.ModelSerializer):
 
 
 class ProductComponentSerializer(serializers.ModelSerializer):
-    """Элемент комплектации."""
-
     class Meta:
         model = ProductComponent
         fields = ("name", "quantity")
@@ -65,8 +48,6 @@ class ProductComponentSerializer(serializers.ModelSerializer):
 
 
 class ProductTariffSerializer(serializers.ModelSerializer):
-    """Действующий тариф."""
-
     class Meta:
         model = ProductTariff
         fields = ("hourly_rate", "valid_from", "valid_to")
@@ -74,8 +55,6 @@ class ProductTariffSerializer(serializers.ModelSerializer):
 
 
 class ProductDetailSerializer(serializers.ModelSerializer):
-    """Полная карточка товара."""
-
     category = ProductCategorySerializer(read_only=True)
     attributes = ProductAttributeValueSerializer(
         source="attribute_values", many=True, read_only=True
@@ -86,19 +65,8 @@ class ProductDetailSerializer(serializers.ModelSerializer):
     class Meta:
         model = Product
         fields = (
-            "id",
-            "name",
-            "description",
-            "image_url",
-            "brand",
-            "model",
-            "status",
-            "category",
-            "attributes",
-            "components",
-            "tariff",
-            "created_at",
-            "updated_at",
+            "id", "name", "description", "image_url", "brand", "model", "status", "category",
+            "attributes", "components", "tariff", "created_at", "updated_at",
         )
         read_only_fields = fields
 
@@ -109,6 +77,4 @@ class ProductDetailSerializer(serializers.ModelSerializer):
             Q(valid_to__isnull=True) | Q(valid_to__gt=now)
         ).first()
 
-        if tariff is None:
-            return None
-        return ProductTariffSerializer(tariff).data
+        return ProductTariffSerializer(tariff).data if tariff else None

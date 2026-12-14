@@ -17,33 +17,26 @@ from .models import (
 
 
 class CatalogAdmin(admin.ModelAdmin):
-    """Render a failed POST as an invalid form after Django's atomic rollback.
-
-    The second rendering pass deliberately cannot save: its form clean raises
-    the recorded error. No raw SQL/driver diagnostics are returned to the user.
-    """
-
+    """После отката POST заново показываем форму с безопасным сообщением об ошибке."""
     actions = None
-    allow_delete = True
+    allow_delete = False
+    lock_object_on_post = True
 
     def has_delete_permission(self, request, obj=None):
         return self.allow_delete and super().has_delete_permission(request, obj)
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
         field = super().formfield_for_foreignkey(db_field, request, **kwargs)
-        if (
-            field is not None
-            and db_field.remote_field.model._meta.app_label == "catalog"
-        ):
-            if db_field.remote_field.model._meta.model_name == "categoryattribute":
-                field.queryset = field.queryset.select_related(
-                    "category", "attribute_definition"
-                )
-                field.label_from_instance = lambda obj: (
-                    f"{obj.category.name}: {obj.attribute_definition.name} (#{obj.pk})"
-                )
-            else:
-                field.label_from_instance = lambda obj: f"{obj.name} (#{obj.pk})"
+        target = db_field.remote_field.model
+        if field is None or target._meta.app_label != "catalog":
+            return field
+        if target is CategoryAttribute:
+            field.queryset = field.queryset.select_related("category", "attribute_definition")
+            field.label_from_instance = lambda obj: (
+                f"{obj.category.name}: {obj.attribute_definition.name} (#{obj.pk})"
+            )
+        else:
+            field.label_from_instance = lambda obj: f"{obj.name} (#{obj.pk})"
         return field
 
     def get_form(self, request, obj=None, **kwargs):
@@ -95,23 +88,12 @@ class CatalogAdmin(admin.ModelAdmin):
                 )
             )
 
-    lock_object_on_post = True
-
     def get_object(self, request, object_id, from_field=None):
         obj = super().get_object(request, object_id, from_field)
         using = router.db_for_write(self.model)
-        if (
-            obj is not None
-            and request.method == "POST"
-            and self.lock_object_on_post
-            and transaction.get_connection(using).in_atomic_block
-        ):
-            return (
-                self.model.objects.using(using)
-                .select_for_update()
-                .filter(pk=obj.pk)
-                .first()
-            )
+        if (obj and request.method == "POST" and self.lock_object_on_post
+                and transaction.get_connection(using).in_atomic_block):
+            return self.model.objects.using(using).select_for_update().filter(pk=obj.pk).first()
         return obj
 
 
@@ -129,11 +111,7 @@ class ProductAttributeValueForm(forms.ModelForm):
     class Meta:
         model = ProductAttributeValue
         fields = (
-            "product",
-            "category_attribute",
-            "value_kind",
-            "value_text",
-            "value_number",
+            "product", "category_attribute", "value_kind", "value_text", "value_number",
             "value_boolean",
         )
 
@@ -174,7 +152,6 @@ class ProductCategoryAdmin(admin.ModelAdmin):
 
 @admin.register(Product)
 class ProductAdmin(CatalogAdmin):
-    allow_delete = False
     list_display = ("id", "name", "category", "status", "updated_at")
     search_fields = ("name", "brand", "model")
     list_filter = ("category", "status")
@@ -191,7 +168,6 @@ class ProductAdmin(CatalogAdmin):
 
 @admin.register(AttributeDefinition)
 class AttributeDefinitionAdmin(CatalogAdmin):
-    allow_delete = False
     list_display = ("id", "code", "name", "data_type")
     search_fields = ("code", "name")
     ordering = ("code", "id")
@@ -211,14 +187,9 @@ class AttributeDefinitionAdmin(CatalogAdmin):
 
 @admin.register(CategoryAttribute)
 class CategoryAttributeAdmin(CatalogAdmin):
-    allow_delete = False
     list_display = ("id", "category", "attribute_definition", "unit", "is_filterable")
     list_select_related = ("category", "attribute_definition")
-    search_fields = (
-        "category__name",
-        "attribute_definition__name",
-        "attribute_definition__code",
-    )
+    search_fields = ("category__name", "attribute_definition__name", "attribute_definition__code")
     list_filter = ("category", "is_filterable")
     ordering = ("id",)
 
@@ -243,13 +214,10 @@ class CategoryAttributeAdmin(CatalogAdmin):
 
 @admin.register(ProductAttributeValue)
 class ProductAttributeValueAdmin(CatalogAdmin):
+    allow_delete = True
     form = ProductAttributeValueForm
     list_display = (
-        "id",
-        "product",
-        "category_attribute",
-        "value_text",
-        "value_number",
+        "id", "product", "category_attribute", "value_text", "value_number",
         "value_boolean",
     )
     list_select_related = ("product", "category_attribute__attribute_definition")
@@ -260,6 +228,7 @@ class ProductAttributeValueAdmin(CatalogAdmin):
 @admin.register(ProductComponent)
 class ProductComponentAdmin(CatalogAdmin):
     # Component.save/delete acquire Product before Component themselves.
+    allow_delete = True
     lock_object_on_post = False
     list_display = ("id", "product", "name", "quantity")
     list_select_related = ("product",)
@@ -283,7 +252,6 @@ class ProductComponentAdmin(CatalogAdmin):
 
 @admin.register(ProductTariff)
 class ProductTariffAdmin(CatalogAdmin):
-    allow_delete = False
     list_display = ("id", "product", "hourly_rate", "valid_from", "valid_to")
     list_select_related = ("product",)
     search_fields = ("product__name",)
@@ -291,9 +259,7 @@ class ProductTariffAdmin(CatalogAdmin):
     readonly_fields = ("created_at",)
 
     def has_change_permission(self, request, obj=None):
-        return super().has_change_permission(request, obj) and (
-            obj is None or obj.valid_to is None
-        )
+        return super().has_change_permission(request, obj) and (obj is None or obj.valid_to is None)
 
     def get_readonly_fields(self, request, obj=None):
         fields = super().get_readonly_fields(request, obj)

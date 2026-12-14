@@ -8,31 +8,27 @@ from rest_framework.permissions import AllowAny
 from rest_framework.viewsets import ReadOnlyModelViewSet
 
 from .models import Product, ProductCategory
-from .serializers import (
-    ProductCategorySerializer,
-    ProductDetailSerializer,
-    ProductListSerializer,
-)
+from .serializers import (ProductCategorySerializer, ProductDetailSerializer, ProductListSerializer)
 
 
-class ProductCategoryViewSet(ReadOnlyModelViewSet):
+class PublicCatalog:
+    permission_classes = (AllowAny,)
+    authentication_classes = ()
+    pagination_class = None
+
+
+class ProductCategoryViewSet(PublicCatalog, ReadOnlyModelViewSet):
     """Публичный справочник категорий."""
 
     queryset = ProductCategory.objects.order_by("name", "id")
     serializer_class = ProductCategorySerializer
-    permission_classes = (AllowAny,)
-    authentication_classes = ()
     http_method_names = ("get", "head", "options")
-    pagination_class = None
 
 
-class ProductListAPIView(generics.ListAPIView):
+class ProductListAPIView(PublicCatalog, generics.ListAPIView):
     """Список товаров с поиском и фильтром по категории."""
 
     serializer_class = ProductListSerializer
-    permission_classes = (AllowAny,)
-    authentication_classes = ()
-    pagination_class = None
 
     def get_queryset(self):
         qs = Product.objects.select_related("category").all()
@@ -59,16 +55,13 @@ class ProductListAPIView(generics.ListAPIView):
         return qs.order_by("name", "id")
 
 
-class ProductDetailAPIView(generics.RetrieveAPIView):
+class ProductDetailAPIView(PublicCatalog, generics.RetrieveAPIView):
     """Карточка конкретного товара."""
 
     serializer_class = ProductDetailSerializer
-    permission_classes = (AllowAny,)
-    authentication_classes = ()
 
     def get_queryset(self):
         return Product.objects.prefetch_related(
             "attribute_values__category_attribute__attribute_definition",
             "components",
-            "tariffs",
         ).select_related("category")

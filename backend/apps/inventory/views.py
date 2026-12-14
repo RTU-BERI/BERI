@@ -1,4 +1,3 @@
-
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from rest_framework.permissions import AllowAny
@@ -9,7 +8,6 @@ from apps.catalog.models import Product
 from apps.pickup_points.models import PickupPoint
 
 from .models import ProductItem
-from .serializers import ProductAvailabilitySerializer
 
 
 class ProductAvailabilityAPIView(APIView):
@@ -31,9 +29,10 @@ class ProductAvailabilityAPIView(APIView):
             )
         ).order_by("id")
 
-        serializer = ProductAvailabilitySerializer({
+        return Response({
             "product_id": pk,
-            "pickup_points": points,
+            "pickup_points": [
+                {"pickup_point_id": point.pk, "available_count": point.available_count}
+                for point in points
+            ],
         })
-
-        return Response(serializer.data)

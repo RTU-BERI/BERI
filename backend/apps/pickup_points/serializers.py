@@ -23,13 +23,5 @@ class PickupPointSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = PickupPoint
-        fields = (
-            "id",
-            "name",
-            "address",
-            "latitude",
-            "longitude",
-            "status",
-            "working_hours",
-        )
+        fields = ("id", "name", "address", "latitude", "longitude", "status", "working_hours")
         read_only_fields = fields

@@ -1,23 +1,15 @@
-from django.apps import apps
-from django.contrib.postgres.constraints import ExclusionConstraint
-from django.contrib.postgres.fields import (
-    DateTimeRangeField,
-    RangeBoundary,
-    RangeOperators,
-)
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
-from django.db.utils import NotSupportedError
 from django.utils import timezone
 
 from apps.model_writes import (
+    ServiceRecord, ValidatedQuerySet, period_constraints, validate_period,
     _full_clean_using,
     _save_options,
     _stored_instance,
     _validation_database,
 )
 
-from apps.model_writes import HistoryQuerySet, ValidatedQuerySet
 from .validators import validate_inventory_code
 
 
@@ -26,49 +18,22 @@ def _location_state(item, histories, now):
     for name in ("created_at", "updated_at", "status_changed_at"):
         value = getattr(item, name)
         if value is None or timezone.is_naive(value) or value > now:
-            raise ValidationError(
-                {"pickup_point": "The item has invalid source timestamps."}
-            )
-    opened = []
+            raise ValidationError({"pickup_point": "The item has invalid source timestamps."})
     previous = None
-    for history in sorted(histories, key=lambda row: (row.valid_from, row.pk)):
-        if (
-            timezone.is_naive(history.valid_from)
-            or history.valid_from < item.created_at
-            or history.valid_from > now
-            or (
-                history.valid_to is not None
-                and (
-                    timezone.is_naive(history.valid_to)
-                    or history.valid_to <= history.valid_from
-                    or history.valid_to > now
-                )
-            )
-        ):
-            raise ValidationError(
-                {"pickup_point": "Location history has invalid source times."}
-            )
-        if previous is not None and (
-            previous.valid_to is None
-            or previous.valid_to > history.valid_from
-        ):
-            raise ValidationError(
-                {"pickup_point": "The source location periods overlap."}
-            )
-        previous = history
-        if history.valid_to is None:
-            opened.append(history)
-    if item.pickup_point_id is None:
-        if opened:
-            raise ValidationError(
-                {"pickup_point": "Unplaced item has an open history period."}
-            )
-        return None
-    if len(opened) != 1 or opened[0].pickup_point_id != item.pickup_point_id:
-        raise ValidationError(
-            {"pickup_point": "The current point and open history disagree."}
-        )
-    return opened[0]
+    for row in sorted(histories, key=lambda entry: (entry.valid_from, entry.pk)):
+        start, end = row.valid_from, row.valid_to
+        if timezone.is_naive(start) or not item.created_at <= start <= now:
+            raise ValidationError({"pickup_point": "Location history has invalid source times."})
+        if end is not None and (timezone.is_naive(end) or not start < end <= now):
+            raise ValidationError({"pickup_point": "Location history has invalid source times."})
+        if previous and (previous.valid_to is None or previous.valid_to > start):
+            raise ValidationError({"pickup_point": "The source location periods overlap."})
+        previous = row
+    # После проверки непересечения только последний период может оставаться открытым.
+    opened = previous if previous and previous.valid_to is None else None
+    if item.pickup_point_id != (opened.pickup_point_id if opened else None):
+        raise ValidationError({"pickup_point": "The current point and open history disagree."})
+    return opened
 
 
 class ProductItem(models.Model):
@@ -80,9 +45,7 @@ class ProductItem(models.Model):
         RETIRED = "retired", "Retired"
 
     id = models.BigAutoField(primary_key=True)
-    product = models.ForeignKey(
-        "catalog.Product", on_delete=models.PROTECT, related_name="items"
-    )
+    product = models.ForeignKey("catalog.Product", on_delete=models.PROTECT, related_name="items")
     pickup_point = models.ForeignKey(
         "pickup_points.PickupPoint",
         on_delete=models.PROTECT,
@@ -132,9 +95,7 @@ class ProductItem(models.Model):
                 self.Status.RETIRED,
             }:
                 errors["status"] = "Choose an explicit initial status."
-            if self.status_changed_at is not None and not getattr(
-                self, "_setting_creation_timestamp", False
-            ):
+            if self.status_changed_at is not None:
                 errors["status_changed_at"] = "Creation time is server-only."
         else:
             for name in (
@@ -144,59 +105,33 @@ class ProductItem(models.Model):
                     errors[name] = "This saved inventory field is immutable."
             if self.pickup_point_id != stored.pickup_point_id:
                 errors["pickup_point"] = "Use set_location for placement."
-            if self.product_id != stored.product_id:
-                historical_models = (
-                    ("reservations", "ReservationItemAssignment"),
-                    ("rentals", "Rental"),
-                    ("rentals", "Inspection"),
-                )
-                if any(
-                    apps.get_model(app_label, model_name)._base_manager.using(using)
-                    .filter(product_item_id=stored.pk).exists()
-                    for app_label, model_name in historical_models
-                ):
-                    errors["product"] = (
-                        "An item with operational history cannot change product."
-                    )
-            histories = list(
-                ProductItemLocationHistory._base_manager.using(using).filter(
-                    product_item_id=stored.pk
-                )
-            )
-            _location_state(stored, histories, timezone.now())
+            if self.product_id != stored.product_id and (
+                stored.reservation_assignments.using(using).exists()
+                or stored.rentals.using(using).exists() or stored.inspections.using(using).exists()
+            ):
+                errors["product"] = "An item with operational history cannot change product."
+            _location_state(stored, stored.location_history.using(using), timezone.now())
         if errors:
             raise ValidationError(errors)
 
     def save(self, *args, **kwargs):
         using, options = _save_options(self, args, kwargs)
-        if (
-            options.get("update_fields") is not None
-            and not options["update_fields"]
-        ):
-            return None
+        if options.get("update_fields") == frozenset():
+            return
         with transaction.atomic(using=using):
-            stored = _stored_instance(self, using, lock=True)
-            creating = stored is None
+            creating = _stored_instance(self, using, lock=True) is None
+            _full_clean_using(self, using)
             if creating:
-                if self.status_changed_at is not None:
-                    raise ValidationError(
-                        {"status_changed_at": "Creation time is server-only."}
-                    )
                 self.status_changed_at = timezone.now()
-                self._setting_creation_timestamp = True
             try:
-                _full_clean_using(self, using)
                 return super().save(**options)
             except Exception:
                 if creating:
                     self.status_changed_at = None
                 raise
-            finally:
-                if creating:
-                    del self._setting_creation_timestamp
 
 
-class ProductItemLocationHistory(models.Model):
+class ProductItemLocationHistory(ServiceRecord):
     id = models.BigAutoField(primary_key=True)
     product_item = models.ForeignKey(
         ProductItem,
@@ -211,68 +146,10 @@ class ProductItemLocationHistory(models.Model):
     valid_from = models.DateTimeField()
     valid_to = models.DateTimeField(null=True, blank=True)
 
-    objects = HistoryQuerySet.as_manager()
-
     class Meta:
         db_table = "product_item_location_history"
         base_manager_name = "objects"
-        constraints = [
-            models.CheckConstraint(
-                condition=(
-                    models.Q(valid_to__isnull=True)
-                    | models.Q(valid_to__gt=models.F("valid_from"))
-                ),
-                name="product_item_location_valid_period",
-            ),
-            ExclusionConstraint(
-                name="product_item_location_no_overlap",
-                expressions=[
-                    ("product_item", RangeOperators.EQUAL),
-                    (
-                        models.Func(
-                            models.F("valid_from"),
-                            models.F("valid_to"),
-                            RangeBoundary(),
-                            function="TSTZRANGE",
-                            output_field=DateTimeRangeField(),
-                        ),
-                        RangeOperators.OVERLAPS,
-                    ),
-                ],
-            ),
-        ]
+        constraints = period_constraints("product_item", "product_item_location")
 
     def clean(self):
-        super().clean()
-        errors = {}
-        for name in ("valid_from", "valid_to"):
-            try:
-                field = self._meta.get_field(name)
-                setattr(self, name, field.clean(getattr(self, name), self))
-            except ValidationError as error:
-                errors[name] = error
-        if (
-            not errors
-            and self.valid_to is not None
-            and self.valid_to <= self.valid_from
-        ):
-            errors["valid_to"] = "The end must be later than the start."
-        if errors:
-            raise ValidationError(errors)
-        stored = _stored_instance(self, _validation_database(self))
-        if stored is None:
-            return
-        for name in ("product_item", "pickup_point", "valid_from"):
-            field = self._meta.get_field(name)
-            if getattr(self, field.attname) != getattr(stored, field.attname):
-                errors[name] = "Saved location history is immutable."
-        if stored.valid_to is not None and self.valid_to != stored.valid_to:
-            errors["valid_to"] = "A closed location period is immutable."
-        if errors:
-            raise ValidationError(errors)
-
-    def save(self, *args, **kwargs):
-        raise NotSupportedError("Write location history through its service.")
-
-    def delete(self, using=None, keep_parents=False):
-        raise NotSupportedError("Location history cannot be deleted.")
+        validate_period(self, ("product_item", "pickup_point"))
