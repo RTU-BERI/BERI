@@ -1,6 +1,7 @@
 """Локальный симулятор. Любое изменение финансов начинается с блокировки клиента."""
 import logging
 import uuid
+from datetime import timedelta
 
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
@@ -105,19 +106,31 @@ def initial_payment(rental_id):
         owner = Rental.objects.values_list("reservation__customer_account_id", flat=True).get(pk=rental_id)
         return _pay(owner, rental_id, f"rental:{rental_id}:initial")
     except Exception:
-        # Возврат уже принят. Команда восстановления подберёт аренду без попытки.
+        # Возврат уже принят. Фоновая проверка подберёт аренду без попытки.
         logging.getLogger(__name__).warning("Проверьте оплату аренды %s", rental_id)
 
 
 @transaction.atomic
 def resolve_pending(payment_id, status):
-    """Только для доверенного оператора учебной БД в manage.py shell."""
+    """Фиксирует конечный исход существующей попытки под блокировкой клиента."""
     if not settings.DEBUG or settings.PAYMENT_ADAPTER != "test" or status not in ("succeeded", "failed"):
         raise PaymentServiceError("Требуется конечный учебный результат.")
     owner = Payment.objects.values_list("rental__reservation__customer_account_id", flat=True).get(pk=payment_id)
     Account.objects.select_for_update().get(pk=owner)
     payment = Payment.objects.select_for_update().get(pk=payment_id, status="pending")
     _result(payment, status)
+
+
+def resolve_due_payments():
+    cutoff = timezone.now() - timedelta(seconds=settings.PAYMENT_PENDING_DELAY_SECONDS)
+    due = Payment.objects.filter(status="pending", created_at__lte=cutoff)
+    for payment_id in due.values_list("pk", flat=True).iterator():
+        try:
+            resolve_pending(payment_id, settings.PAYMENT_PENDING_RESULT)
+        except Payment.DoesNotExist:
+            continue  # Пока ждали блокировку, другой вызов завершил попытку.
+        except Exception:
+            logging.getLogger(__name__).exception("Не удалось завершить учебный платёж %s", payment_id)
 
 
 def _new_test_method(customer, *, is_default):

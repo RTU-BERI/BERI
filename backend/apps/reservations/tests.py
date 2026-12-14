@@ -7,6 +7,8 @@ from uuid import uuid4
 from django.core.management import call_command
 from django.test import TestCase, TransactionTestCase, override_settings
 
+from apps.inventory.models import ProductItem
+from apps.notifications.models import Notification
 from apps.test_support import SANDBOX, Shop, api, race
 
 from .models import Reservation, ReservationItemAssignment
@@ -53,6 +55,23 @@ class BookingTests(Shop, TestCase):
         self.assertEqual((booking.status, self.item.status), ("expired", "available"))
         self.assertEqual(booking.assignments.get().released_at, booking.expires_at)
         self.assertIn("Expired reservations: 0", output.getvalue())
+
+    def test_expiry_leaves_unavailable_item_and_future_booking_intact(self):
+        broken = self.booking()
+        ProductItem.objects.filter(pk=self.item.pk).update(status="unavailable")
+        with patch("django.utils.timezone.now", return_value=broken.created_at + timedelta(seconds=1)):
+            self.stock("SECOND")
+            future = self.booking()
+        with patch("django.utils.timezone.now", return_value=broken.expires_at):
+            for _ in range(2):
+                call_command("expire_reservations", stdout=StringIO())
+        broken.refresh_from_db()
+        future.refresh_from_db()
+        self.item.refresh_from_db()
+        self.assertEqual((broken.status, future.status, self.item.status), ("expired", "active", "unavailable"))
+        self.assertEqual(broken.assignments.get().released_at, broken.expires_at)
+        self.assertIsNone(future.assignments.get().released_at)
+        self.assertEqual(Notification.objects.filter(notification_type="reservation_expired").count(), 1)
 
     def test_customer_scope_and_employee_pickup_point(self):
         booking = self.booking()

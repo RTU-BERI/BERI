@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useEffect, useState} from 'react';
 import {useLoad} from '../../shared/useLoad';
 import {useReferences} from '../catalog/api';
 import {ProductImage} from '../product/ProductImage';
@@ -8,10 +8,27 @@ import {statusLabels} from './types';
 import './reservations.css';
 
 export function MyReservationsPage() {
-  const {data, error, loading, refresh} = useLoad(getReservations, reservationError);
+  const {data, error, loading, refresh} = useLoad(getReservations, reservationError, true);
   const {products, points} = useReferences();
   const [confirm, setConfirm] = useState('');
   const [message, setMessage] = useState('');
+  const deadline = Math.min(...(data ?? []).filter(row => row.status === 'active')
+    .map(row => Date.parse(row.expires_at)));
+  useEffect(() => {
+    if (!Number.isFinite(deadline)) return;
+    let retry: number | undefined;
+    let remaining = 6;
+    function check() {
+      void refresh();
+      if (--remaining > 0) retry = window.setTimeout(check, 5000);
+    }
+    const timer = window.setTimeout(check, Math.max(0, deadline - Date.now()));
+    return () => {
+      window.clearTimeout(timer);
+      window.clearTimeout(retry);
+    };
+  }, [deadline, refresh]);
+
   async function cancel(id: string) {
     if (confirm !== id) return setConfirm(id);
     setConfirm('');
@@ -36,7 +53,7 @@ export function MyReservationsPage() {
             <p>Получить до {formatReservationDate(row.expires_at)}</p>
             <ReservationCountdown end={row.expires_at}/>
             {confirm === row.id && <p>Подтвердите отмену повторным нажатием.</p>}
-            <button disabled={loading} onClick={() => cancel(row.id)}>Отменить бронирование</button>
+            <button disabled={loading || !!error} onClick={() => cancel(row.id)}>Отменить бронирование</button>
           </>}
         </div>
       </article>;

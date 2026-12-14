@@ -35,3 +35,21 @@ test('mocked: create uses shared pickup, session/CSRF, server deadline and refre
   await expect(page.locator('.reservation-result').getByRole('link', {name: 'Мои бронирования'})).toHaveAttribute('href', '/my-reservations');
   expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
 });
+
+test('refreshes booking at its deadline and retries while the server still reports active', async ({page}) => {
+  await mockCustomer(page);
+  await page.clock.install();
+  const expiry = await page.evaluate(() => new Date(Date.now() + 3000).toISOString());
+  let reads = 0;
+  await page.route('**/api/reservations/', route => route.fulfill({json: [{
+    id: 'booked', product_id: 1, pickup_point_id: 11, status: ++reads < 3 ? 'active' : 'expired', expires_at: expiry,
+  }]}));
+  await page.goto('/my-reservations');
+  await expect(page.getByText('Статус: Активно')).toBeVisible();
+  await page.clock.runFor(3100);
+  await expect.poll(() => reads).toBe(2);
+  await page.clock.runFor(5000);
+  await expect(page.getByText('Статус: Истекло')).toBeVisible();
+  await page.clock.runFor(10000);
+  expect(reads).toBe(3);
+});

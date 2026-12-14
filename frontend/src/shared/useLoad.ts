@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 
 // Один запрос на экран. При смене объекта или аккаунта React меняет key экрана.
-export function useLoad<T>(read: () => Promise<T>, describe: (cause: unknown) => string) {
+export function useLoad<T>(read: () => Promise<T>, describe: (cause: unknown) => string, keepDataOnError = false) {
   const [data, setData] = useState<T>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -15,7 +15,7 @@ export function useLoad<T>(read: () => Promise<T>, describe: (cause: unknown) =>
       setData(value);
       return true;
     }).catch(cause => {
-      setData(undefined);
+      if (!keepDataOnError) setData(undefined);
       setError(describe(cause));
       return false;
     }).finally(() => {

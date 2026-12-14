@@ -7,7 +7,9 @@ import type {Debt, Settlement} from './types';
 const attempts = new Map<string, string>();
 export const clearDebtOperations = () => attempts.clear();
 
-export function DebtCard({debt, refresh}: {debt: Debt; refresh: () => Promise<boolean>}) {
+export function DebtCard({debt, refresh, disabled, onPaying}: {
+  debt: Debt; refresh: () => Promise<boolean>; disabled: boolean; onPaying: (value: boolean) => void;
+}) {
   const key = useAuth().user!.id + '/' + debt.id;
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -15,7 +17,8 @@ export function DebtCard({debt, refresh}: {debt: Debt; refresh: () => Promise<bo
   const canPay = debt.status === 'open' && debt.payment_status === 'failed';
 
   async function pay() {
-    if (!canPay || busy) return;
+    if (!canPay || busy || disabled) return;
+    onPaying(true);
     setBusy(true);
     setConfirm(false);
     const id = attempts.get(key) ?? 'debt:' + crypto.randomUUID();
@@ -30,6 +33,7 @@ export function DebtCard({debt, refresh}: {debt: Debt; refresh: () => Promise<bo
     }
     await refresh();
     setBusy(false);
+    onPaying(false);
   }
 
   return <article className="rental-debt" id={'debt-' + debt.id} aria-label={'Долг ' + debt.id}>
@@ -39,9 +43,9 @@ export function DebtCard({debt, refresh}: {debt: Debt; refresh: () => Promise<bo
     {canPay && retry && !busy && <p role="alert">Исход предыдущего запроса неизвестен. Повтор использует тот же ключ.</p>}
     {canPay && (confirm ? <div className="rental-confirm">
       <p>Будет использовано учебное средство этой аренды. Реального списания нет.</p>
-      <button onClick={pay}>Подтвердить полное погашение</button>
+      <button disabled={disabled} onClick={pay}>Подтвердить полное погашение</button>
       <button onClick={() => setConfirm(false)}>Назад</button>
-    </div> : <button disabled={busy} onClick={() => setConfirm(true)}>
+    </div> : <button disabled={busy || disabled} onClick={() => setConfirm(true)}>
       {retry ? 'Повторить запрос погашения' : 'Погасить полностью'}</button>)}
   </article>;
 }

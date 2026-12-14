@@ -1,4 +1,5 @@
 """Money state, safe recovery and payment-method ownership."""
+from datetime import timedelta
 from io import StringIO
 from unittest.mock import patch
 from uuid import uuid4
@@ -7,11 +8,12 @@ from django.core.management import call_command
 from django.db import transaction
 from django.test import TestCase, TransactionTestCase, override_settings
 
+from apps.notifications.models import Notification
 from apps.rentals.models import Rental
 from apps.test_support import SANDBOX, PhysicalFlow, Shop, api, race
 
 from .models import Debt, Payment, PaymentMethod
-from .services import PaymentServiceError, manage_payment_method, resolve_pending, settle_debt
+from .services import PaymentServiceError, manage_payment_method, resolve_due_payments, resolve_pending, settle_debt
 
 
 @override_settings(**SANDBOX)
@@ -64,6 +66,52 @@ class ReturnBillingTests(PhysicalFlow, TransactionTestCase):
         with self.assertRaises(ReservationConflict):
             self.issue()
         self.assertEqual(Rental.objects.count(), 1)
+
+    @override_settings(PAYMENT_TEST_SCENARIO="pending")
+    def test_worker_finishes_existing_payment_only_after_delay(self):
+        for outcome in ("succeeded", "failed"):
+            with self.subTest(outcome=outcome), override_settings(PAYMENT_PENDING_RESULT=outcome):
+                rental = self.active_rental()
+                self.return_item(rental)
+                payment = rental.payments.get()
+                due = payment.created_at + timedelta(seconds=30)
+                with patch("django.utils.timezone.now", return_value=due - timedelta(microseconds=1)):
+                    resolve_due_payments()
+                self.assertEqual(rental.payments.get().status, "pending")
+                self.assertFalse(Debt.objects.filter(rental=rental).exists())
+                with patch("django.utils.timezone.now", return_value=due):
+                    resolve_due_payments()
+                    resolve_due_payments()
+                    call_command("process_initial_payments", stdout=StringIO())
+                saved = rental.payments.get()
+                self.assertEqual((saved.pk, saved.status, saved.resolved_at), (payment.pk, outcome, due))
+                self.assertEqual(Debt.objects.filter(rental=rental, status="open").count(), int(outcome == "failed"))
+                self.assertEqual(Notification.objects.filter(event_key=f"payment:{payment.pk}:result").count(), 1)
+                if outcome == "succeeded":
+                    self.reservation = self.booking()
+                    self.assignment = self.reservation.assignments.get()
+
+    def test_worker_atomically_resolves_pending_settlement(self):
+        rental = self.active_rental()
+        with override_settings(PAYMENT_TEST_SCENARIO="failed"):
+            self.return_item(rental)
+        debt = Debt.objects.get(rental=rental)
+        with override_settings(PAYMENT_TEST_SCENARIO="pending"):
+            attempt = settle_debt(customer_account_id=self.customer.pk, debt_id=debt.pk, idempotency_key=str(uuid4()))
+        due = attempt.created_at + timedelta(seconds=30)
+        with patch("django.utils.timezone.now", return_value=due):
+            with patch("apps.payments.services.create_notification", side_effect=RuntimeError), self.assertLogs():
+                resolve_due_payments()
+            debt.refresh_from_db()
+            attempt.refresh_from_db()
+            self.assertEqual((debt.status, attempt.status, attempt.resolved_at), ("open", "pending", None))
+            race(lambda _: resolve_due_payments(), None, None)
+        debt.refresh_from_db()
+        attempt.refresh_from_db()
+        self.assertEqual((debt.status, attempt.status, debt.settled_at), ("paid", "succeeded", due))
+        self.assertEqual(rental.payments.count(), 2)
+        self.assertEqual(Notification.objects.filter(event_key=f"debt:{debt.pk}:created").count(), 1)
+        self.assertEqual(Notification.objects.filter(event_key=f"payment:{attempt.pk}:result").count(), 1)
 
     def test_parallel_debt_settlement_reuses_one_payment(self):
         rental = self.active_rental()

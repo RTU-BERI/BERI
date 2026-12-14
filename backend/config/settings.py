@@ -15,6 +15,11 @@ DEBUG = env.bool("DJANGO_DEBUG", default=False)
 PAYMENT_ADAPTER = env("PAYMENT_ADAPTER", default="disabled")
 PAYMENT_TEST_SCENARIO = env("PAYMENT_TEST_SCENARIO", default="succeeded")
 
+PAYMENT_PENDING_DELAY_SECONDS = env.int("PAYMENT_PENDING_DELAY_SECONDS", default=30)
+PAYMENT_PENDING_RESULT = env("PAYMENT_PENDING_RESULT", default="succeeded")
+if PAYMENT_PENDING_DELAY_SECONDS < 30 or PAYMENT_PENDING_RESULT not in {"succeeded", "failed"}:
+    raise ValueError("Pending payments need a delay of at least 30 seconds and a final test result.")
+
 if PAYMENT_ADAPTER not in {"disabled", "test"}:
     raise ValueError("Unsupported payment adapter configuration.")
 
