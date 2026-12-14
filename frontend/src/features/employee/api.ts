@@ -1,54 +1,27 @@
 import {api, ApiError} from '../../shared/api/client';
 
-export type Reservation = {
-  id: string;
-  product_id: number;
-  pickup_point_id: number;
-  assigned_product_item_id: number | null;
-  status: string;
-  expires_at: string;
+import type {Reservation} from '../reservations/types';
+
+type Inspection = {
+  id: number; product_item_id: number; inspected_at: string;
+  condition_ok: boolean; completeness_ok: boolean; comment: string | null;
+  problems: {description: string}[];
 };
 
-export type Inspection = {
-  id: number;
-  product_item_id: number;
-  condition_ok: boolean;
-  completeness_ok: boolean;
-  comment: string | null;
-  inspected_at: string;
-  problems: {problem_type: string; description: string}[];
-};
-
-export type InspectionHistory = {
-  reservation_id: string;
-  reservation_status: string;
-  assigned_product_item_id: number | null;
-  expected_assignment_id: number | null;
-  expires_at: string;
+type InspectionHistory = {
+  reservation_id: string; reservation_status: string; expires_at: string;
+  assigned_product_item_id: number | null; expected_assignment_id: number | null;
   inspections: Inspection[];
 };
 
 export type Rental = {id: string; status: string; started_at: string};
 export type ProblemType = 'damage' | 'malfunction' | 'other';
-export type ReplacementInput = {
-  expected_assignment_id: number;
-  condition_ok: false;
-  completeness_ok: true;
-  comment: string | null;
-  problems: {problem_type: ProblemType; description: string}[];
-  reason: string;
-  completion_reason?: string;
-};
 
 function reservationPath(reservationId: string) {
   return `/api/employee/reservations/${encodeURIComponent(reservationId)}/`;
 }
 
-export async function getEmployeeReservations(): Promise<Reservation[]> {
-  const rows = await api<Reservation[]>('/api/employee/reservations/');
-  return rows.map(({id, product_id, pickup_point_id, assigned_product_item_id, status, expires_at}) =>
-    ({id, product_id, pickup_point_id, assigned_product_item_id, status, expires_at}));
-}
+export const getEmployeeReservations = () => api<Reservation[]>('/api/employee/reservations/');
 
 export async function getInspections(reservationId: string): Promise<InspectionHistory> {
   const data = await api<InspectionHistory>(`${reservationPath(reservationId)}inspections/`);
@@ -58,16 +31,15 @@ export async function getInspections(reservationId: string): Promise<InspectionH
   return data;
 }
 
-export function recordHealthyInspection(reservationId: string, assignmentId: number, comment: string) {
-  return api(`${reservationPath(reservationId)}inspections/`, 'POST', {
-    expected_assignment_id: assignmentId, condition_ok: true, completeness_ok: true,
-    comment: comment || null, problems: [],
+export function inspect(id: string, assignment: number, comment: string,
+                        defect?: {type: ProblemType; description: string; reason: string; cancel: boolean}) {
+  const path = reservationPath(id) + (defect ? 'replace/' : 'inspections/');
+  return api(path, 'POST', {
+    expected_assignment_id: assignment, condition_ok: !defect, completeness_ok: true,
+    comment: comment || null, reason: defect?.reason,
+    completion_reason: defect?.cancel ? 'Нет свободной замены' : undefined,
+    problems: defect ? [{problem_type: defect.type, description: defect.description}] : [],
   });
-}
-
-export function replaceItem(reservationId: string, input: ReplacementInput) {
-  // replacement_item_id пропущен: подходящий экземпляр подбирает Django.
-  return api(`${reservationPath(reservationId)}replace/`, 'POST', input);
 }
 
 export async function issueItem(reservationId: string, assignmentId: number): Promise<Rental> {
@@ -81,20 +53,13 @@ export async function issueItem(reservationId: string, assignmentId: number): Pr
 }
 
 export function employeeError(error: unknown): string {
-  if (!(error instanceof ApiError)) return 'Не удалось выполнить запрос. Обновите данные.';
-  switch (error.status) {
-    case 400:
-      return 'Сервер отклонил данные. Проверьте описание, причину и согласие на отмену при отсутствии замены.';
-    case 401:
-    case 403:
-      return 'Доступ запрещён или сессия завершилась. Войдите под учётной записью сотрудника с правами своего пункта выдачи. Если вход выполнен, обновите страницу для проверки сессии и CSRF.';
-    case 404:
-      return 'Бронирование не найдено или недоступно в вашем пункте выдачи.';
-    case 409:
-      return 'Состояние изменилось или условия операции не выполнены. Возможны истечение брони, другое назначение или ограничения выдачи. Обновите данные.';
-    default:
-      return 'Не удалось получить подтверждение сервера. Проверьте соединение и обновите данные.';
+  if (error instanceof ApiError) {
+    if (error.status === 400) return 'Проверьте данные осмотра, комплектность и причину замены.';
+    if ([401, 403].includes(error.status)) return 'Проверьте вход, права сотрудника и обновите страницу.';
+    if (error.status === 404) return 'Запись не найдена или недоступна в вашем пункте выдачи.';
+    if (error.status === 409) return error.message;
   }
+  return 'Нет подтверждения сервера. Проверьте соединение и обновите данные.';
 }
 
 export function statusName(status: string) {
@@ -104,4 +69,71 @@ export function statusName(status: string) {
 export function displayTime(value: string) {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? 'Дата недоступна' : date.toLocaleString('ru-RU');
+}
+
+export type ReturnProblemType = ProblemType | 'missing_component';
+export type ReturnProblem = {
+  problem_type: ReturnProblemType;
+  description: string;
+  product_component_id?: number;
+  missing_quantity?: number;
+};
+export type ReturnInput = {
+  condition_ok: boolean;
+  completeness_ok: boolean;
+  comment: string | null;
+  problems: ReturnProblem[];
+};
+export type RentalSummary = {
+  id: string;
+  product_item_id: number;
+  product_name: string;
+  pickup_point_id: number;
+  status: 'active' | 'completed';
+  started_at: string;
+};
+export type ReturnResult = {
+  id: string;
+  product_item_id: number;
+  status: 'completed';
+  ended_at: string;
+  final_amount: string;
+  item_status: 'available' | 'unavailable';
+  inspection: ReturnInput & {id: number; inspected_at: string};
+};
+export type RentalForReturn = RentalSummary & {
+  ended_at: string | null;
+  final_amount: string | null;
+  components: {id: number; name: string; quantity: number}[];
+  return_result: ReturnResult | null;
+};
+
+function validateResult(result: ReturnResult, rentalId: string) {
+  if (result?.id !== rentalId || result.status !== 'completed'
+    || !Number.isFinite(Date.parse(result.ended_at)) || typeof result.final_amount !== 'string'
+    || !/^\d+\.\d{2}$/.test(result.final_amount)
+    || !['available', 'unavailable'].includes(result.item_status) || !result.inspection?.id) {
+    throw new ApiError('invalid_return_response', 'Не удалось подтвердить результат возврата.');
+  }
+  return result;
+}
+
+export const getActiveRentals = () => api<RentalSummary[]>('/api/employee/rentals/');
+
+export async function getRentalForReturn(rentalId: string) {
+  const data = await api<RentalForReturn>(`/api/employee/rentals/${encodeURIComponent(rentalId)}/`);
+  if (data?.id !== rentalId || !Array.isArray(data.components)
+    || !['active', 'completed'].includes(data.status)
+    || (data.status === 'completed') !== Boolean(data.return_result)) {
+    throw new ApiError('invalid_return_response', 'Не удалось прочитать данные аренды.');
+  }
+  if (data.return_result && validateResult(data.return_result, rentalId).product_item_id !== data.product_item_id) {
+    throw new ApiError('invalid_return_response', 'Экземпляр в результате возврата не совпадает с арендой.');
+  }
+  return data;
+}
+
+export async function submitReturn(rentalId: string, input: ReturnInput) {
+  const result = await api<ReturnResult>(`/api/employee/rentals/${encodeURIComponent(rentalId)}/return/`, 'POST', input);
+  return validateResult(result, rentalId);
 }

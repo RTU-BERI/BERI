@@ -1,8 +1,8 @@
-import {useRef, useState} from 'react';
+import {useState} from 'react';
 import type {FormEvent} from 'react';
-import type {RentalForReturn, ReturnInput, ReturnProblem, ReturnProblemType} from './returnApi';
+import type {RentalForReturn, ReturnInput, ReturnProblem, ReturnProblemType} from './api';
 
-type ProblemDraft = {key: number; type: ReturnProblemType; description: string; component: string; quantity: string};
+type ProblemDraft = ReturnProblem & {key: string};
 
 export function ReturnInspectionForm({rental, disabled, onConfirm}: {
   rental: RentalForReturn;
@@ -15,41 +15,27 @@ export function ReturnInspectionForm({rental, disabled, onConfirm}: {
   const [rows, setRows] = useState<ProblemDraft[]>([]);
   const [error, setError] = useState('');
   const [review, setReview] = useState<ReturnInput | null>(null);
-  const nextKey = useRef(0);
 
   function addProblem(type: ReturnProblemType) {
-    setRows(current => [...current, {key: ++nextKey.current, type, description: '', component: '', quantity: ''}]);
+    setRows(current => [...current, {key: crypto.randomUUID(), problem_type: type, description: ''}]);
   }
 
-  function updateProblem(key: number, values: Partial<ProblemDraft>) {
+  function updateProblem(key: string, values: Partial<ProblemDraft>) {
     setRows(current => current.map(row => row.key === key ? {...row, ...values} : row));
   }
 
-  const selected = rows.filter(row => row.type === 'missing_component'
+  const selected = rows.filter(row => row.problem_type === 'missing_component'
     ? completeness === 'missing' : condition === 'problem');
 
   function prepare(event: FormEvent) {
     event.preventDefault();
     setError('');
-    if (!condition || !completeness) {
-      setError('Укажите состояние вещи и полноту комплекта.');
+    if ((condition === 'problem') !== selected.some(row => row.problem_type !== 'missing_component')
+      || (completeness === 'missing') !== selected.some(row => row.problem_type === 'missing_component')) {
+      setError('Добавьте описание каждой отмеченной проблемы и недостачи.');
       return;
     }
-    if (condition === 'problem' && !selected.some(row => row.type !== 'missing_component')) {
-      setError('Добавьте хотя бы одну проблему состояния.');
-      return;
-    }
-    if (completeness === 'missing' && !selected.some(row => row.type === 'missing_component')) {
-      setError('Добавьте недостающую комплектующую.');
-      return;
-    }
-    const problems: ReturnProblem[] = selected.map(row => ({
-      problem_type: row.type,
-      description: row.description.trim(),
-      ...(row.type === 'missing_component' ? {
-        product_component_id: Number(row.component), missing_quantity: Number(row.quantity),
-      } : {}),
-    }));
+    const problems = selected.map(({key, ...row}) => ({...row, description: row.description.trim()}));
     if (problems.some(problem => !problem.description)) {
       setError('Заполните описание каждой проблемы.');
       return;
@@ -75,12 +61,12 @@ export function ReturnInspectionForm({rental, disabled, onConfirm}: {
       <fieldset disabled={disabled}>
         <fieldset>
         <legend>Состояние вещи</legend>
-        <label className="employee-check"><input type="radio" name="return-condition" checked={condition === 'ok'} onChange={() => setCondition('ok')}/>Исправно</label>
-        <label className="employee-check"><input type="radio" name="return-condition" checked={condition === 'problem'} onChange={() => setCondition('problem')}/>Есть повреждение или неисправность</label>
+        <label className="employee-check"><input type="radio" required name="return-condition" checked={condition === 'ok'} onChange={() => setCondition('ok')}/>Исправно</label>
+        <label className="employee-check"><input type="radio" required name="return-condition" checked={condition === 'problem'} onChange={() => setCondition('problem')}/>Есть повреждение или неисправность</label>
         </fieldset><fieldset>
         <legend>Полнота комплекта</legend>
-        <label className="employee-check"><input type="radio" name="return-completeness" checked={completeness === 'complete'} onChange={() => setCompleteness('complete')}/>Полный комплект</label>
-        <label className="employee-check"><input type="radio" name="return-completeness" checked={completeness === 'missing'} onChange={() => setCompleteness('missing')}/>Есть недостача</label>
+        <label className="employee-check"><input type="radio" required name="return-completeness" checked={completeness === 'complete'} onChange={() => setCompleteness('complete')}/>Полный комплект</label>
+        <label className="employee-check"><input type="radio" required name="return-completeness" checked={completeness === 'missing'} onChange={() => setCompleteness('missing')}/>Есть недостача</label>
         </fieldset>
         {condition === 'problem' && <button type="button" onClick={() => addProblem('damage')}>Добавить проблему состояния</button>}
         {completeness === 'missing' && <>
@@ -89,12 +75,12 @@ export function ReturnInspectionForm({rental, disabled, onConfirm}: {
         </>}
         {selected.map((row, index) => <fieldset className="return-problem" key={row.key}>
           <legend>Проблема {index + 1}</legend>
-          {row.type === 'missing_component' ? <>
-            <label htmlFor={`return-component-${row.key}`}>Комплектующая</label><select id={`return-component-${row.key}`} required value={row.component} onChange={event => updateProblem(row.key, {component: event.target.value})}>
+          {row.problem_type === 'missing_component' ? <>
+            <label htmlFor={`return-component-${row.key}`}>Комплектующая</label><select id={`return-component-${row.key}`} required value={row.product_component_id ?? ''} onChange={event => updateProblem(row.key, {product_component_id: Number(event.target.value) || undefined})}>
               <option value="">Выберите комплектующую</option>{rental.components.map(component => <option key={component.id} value={component.id}>{component.name} — в комплекте {component.quantity} шт.</option>)}
             </select>
-            <label>Недостающее количество<input type="number" min="1" step="1" required value={row.quantity} onChange={event => updateProblem(row.key, {quantity: event.target.value})}/></label>
-          </> : <label>Вид проблемы<select value={row.type} onChange={event => updateProblem(row.key, {type: event.target.value as ReturnProblemType})}>
+            <label>Недостающее количество<input type="number" min="1" step="1" required value={row.missing_quantity ?? ''} onChange={event => updateProblem(row.key, {missing_quantity: Number(event.target.value) || undefined})}/></label>
+          </> : <label>Вид проблемы<select value={row.problem_type} onChange={event => updateProblem(row.key, {problem_type: event.target.value as ReturnProblemType})}>
             <option value="damage">Повреждение</option><option value="malfunction">Неисправность</option><option value="other">Другая проблема состояния</option>
           </select></label>}
           <label>Описание проблемы<textarea required value={row.description} onChange={event => updateProblem(row.key, {description: event.target.value})}/></label>

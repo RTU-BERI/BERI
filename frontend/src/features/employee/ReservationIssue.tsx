@@ -1,94 +1,60 @@
-import {useCallback, useEffect, useRef, useState} from 'react';
-import type {FormEvent} from 'react';
+import {useState, type FormEvent} from 'react';
 import {Link} from 'react-router-dom';
-import {ApiError} from '../../shared/api/client';
-import {displayTime, employeeError, getInspections, issueItem, recordHealthyInspection, replaceItem, statusName} from './api';
-import type {InspectionHistory, ProblemType, Rental} from './api';
+import {useLoad} from '../../shared/useLoad';
+import {displayTime, employeeError, getInspections, issueItem, inspect, statusName} from './api';
+import type {ProblemType, Rental} from './api';
 
 export function ReservationIssue({reservationId}: {reservationId: string}) {
-  const [history, setHistory] = useState<InspectionHistory | null>(null);
-  const [loading, setLoading] = useState(true);
+  const {data: history, loading, error, setError, refresh} =
+    useLoad(() => getInspections(reservationId), employeeError);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-  const [needsRefresh, setNeedsRefresh] = useState(false);
-  const [rental, setRental] = useState<Rental | null>(null);
-  const [comment, setComment] = useState('');
+  const [rental, setRental] = useState<Rental>();
+  const [result, setResult] = useState('healthy');
   const [conditionChecked, setConditionChecked] = useState(false);
-  const [result, setResult] = useState<'healthy' | 'problem'>('healthy');
   const [completenessChecked, setCompletenessChecked] = useState(false);
-  const [problemType, setProblemType] = useState<ProblemType>('damage');
+  const [handoverConfirmed, setHandoverConfirmed] = useState(false);
+  const [comment, setComment] = useState('');
   const [description, setDescription] = useState('');
   const [reason, setReason] = useState('');
+  const [problemType, setProblemType] = useState<ProblemType>('damage');
   const [cancelIfUnavailable, setCancelIfUnavailable] = useState(false);
-  const [handoverConfirmed, setHandoverConfirmed] = useState(false);
-  const inFlight = useRef(false);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const data = await getInspections(reservationId);
-      setHistory(data);
-      setNeedsRefresh(false);
-      setConditionChecked(false);
-      setResult('healthy');
-      setCompletenessChecked(false);
-      setHandoverConfirmed(false);
-    } catch (failure) {
-      setError(employeeError(failure));
-      setNeedsRefresh(true);
-    } finally {
-      setLoading(false);
-    }
-  }, [reservationId]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   const assignmentId = history?.expected_assignment_id;
   const currentInspection = history?.inspections.find(row => row.product_item_id === history.assigned_product_item_id);
   const healthy = currentInspection?.condition_ok && currentInspection.completeness_ok && currentInspection.problems.length === 0;
-  const canAct = history?.reservation_status === 'active' && assignmentId != null && !needsRefresh && !loading && !busy;
+  const canAct = history?.reservation_status === 'active' && assignmentId != null && !error && !loading && !busy;
 
   async function perform(operation: 'inspect' | 'replace' | 'issue') {
-    if (!canAct || inFlight.current || assignmentId == null) return;
-    inFlight.current = true;
+    if (!canAct || assignmentId == null) return;
     setBusy(true);
-    setError('');
-    setNotice('');
-    setNeedsRefresh(true);
     try {
-      if (operation === 'inspect') {
-        await recordHealthyInspection(reservationId, assignmentId, comment);
-      } else if (operation === 'replace') {
-        await replaceItem(reservationId, {
-          expected_assignment_id: assignmentId, condition_ok: false, completeness_ok: true,
-          comment: comment || null,
-          problems: [{problem_type: problemType, description: description.trim()}],
-          reason: reason.trim(),
-          ...(cancelIfUnavailable ? {completion_reason: 'Нет свободной замены'} : {}),
-        });
+      if (operation === 'issue') {
+        setRental(await issueItem(reservationId, assignmentId));
       } else {
-        const issued = await issueItem(reservationId, assignmentId);
-        setRental(issued);
+        const defect = operation === 'replace' ? {
+          type: problemType, description: description.trim(), reason: reason.trim(), cancel: cancelIfUnavailable,
+        } : undefined;
+        await inspect(reservationId, assignmentId, comment, defect);
       }
-      setNotice(operation === 'inspect' ? 'Положительный осмотр сохранён.'
-        : operation === 'replace' ? 'Проблема зафиксирована. Проверьте результат подбора замены ниже.'
-        : 'Выдача выполнена. Аренда началась.');
-      setComment('');
-      setDescription('');
-      setReason('');
-      setCancelIfUnavailable(false);
       await load();
-    } catch (failure) {
-      const uncertain = !(failure instanceof ApiError) || failure.status === 0 || failure.status >= 500;
-      setError(`${employeeError(failure)} Перед следующим действием обновите данные и проверьте историю.${uncertain ? ' Результат операции мог сохраниться на сервере.' : ''}`);
+    } catch (cause) {
+      setError(employeeError(cause) + ' Перед продолжением обновите данные и проверьте историю.');
     } finally {
-      inFlight.current = false;
       setBusy(false);
     }
+  }
+
+  function load() {
+    setConditionChecked(false);
+    setCompletenessChecked(false);
+    setHandoverConfirmed(false);
+    setCancelIfUnavailable(false);
+    setResult('healthy');
+    setProblemType('damage');
+    setDescription('');
+    setReason('');
+    setComment('');
+    return refresh();
   }
 
   function submitReplacement(event: FormEvent) {
@@ -101,7 +67,6 @@ export function ReservationIssue({reservationId}: {reservationId: string}) {
     <div className="employee-title"><h1>Осмотр и выдача</h1>
       <button disabled={busy || loading} onClick={() => void load()}>Обновить данные</button></div>
     <p className="reservation-number">Бронь {reservationId}</p>
-    {notice && <p className="feedback" role="status">{notice}</p>}
     {rental && <div className="employee-success"><h2>Аренда началась</h2><p>Начало — {displayTime(rental.started_at)}</p>
       <Link to="/employee/reservations">Перейти к обновлённому списку</Link></div>}
     {error && <p className="feedback error" role="alert">{error}</p>}

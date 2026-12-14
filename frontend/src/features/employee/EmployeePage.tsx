@@ -1,35 +1,16 @@
-import {useEffect, useState} from 'react';
+import {useLoad} from '../../shared/useLoad';
 import {Link, Route, Routes, useParams} from 'react-router-dom';
 import {useAuth} from '../auth/AuthProvider';
 import {displayTime, employeeError, getEmployeeReservations, statusName} from './api';
-import type {Reservation} from './api';
 import {ReservationIssue} from './ReservationIssue';
 import {RentalReturnPage} from './RentalReturnPage';
 import './employee.css';
 
 function ReservationList() {
-  const [rows, setRows] = useState<Reservation[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [revision, setRevision] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError('');
-    getEmployeeReservations().then(data => {
-      if (active) setRows(data);
-    }).catch(reason => {
-      if (active) setError(employeeError(reason));
-    }).finally(() => {
-      if (active) setLoading(false);
-    });
-    return () => {active = false;};
-  }, [revision]);
-
+  const {data: rows = [], loading, error, refresh} = useLoad(getEmployeeReservations, employeeError);
   return <>
     <div className="employee-title"><h1>Бронирования пункта выдачи</h1>
-      <button disabled={loading} onClick={() => setRevision(value => value + 1)}>Обновить список</button></div>
+      <button disabled={loading} onClick={refresh}>Обновить список</button></div>
     {loading ? <p role="status">Загрузка бронирований…</p>
       : error ? <p role="alert" className="feedback error">{error}</p>
       : rows.length === 0 ? <p role="status">Бронирований пока нет.</p>

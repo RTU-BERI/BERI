@@ -1,37 +1,21 @@
-import {useEffect, useRef, useState} from 'react';
+import {useState} from 'react';
 import {Link, Route, Routes, useParams} from 'react-router-dom';
 import {ApiError} from '../../shared/api/client';
 import {formatDecimal} from '../product/format';
-import {displayTime} from './api';
-import {getActiveRentals, getRentalForReturn, returnError, submitReturn} from './returnApi';
-import type {RentalForReturn, RentalSummary, ReturnInput, ReturnResult} from './returnApi';
+import {useLoad} from '../../shared/useLoad';
+import {displayTime, getActiveRentals, getRentalForReturn, employeeError, submitReturn} from './api';
+import type {ReturnInput, ReturnResult} from './api';
 import {ReturnInspectionForm} from './ReturnInspectionForm';
 import './return.css';
 
 function RentalList() {
-  const [rentals, setRentals] = useState<RentalSummary[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [revision, setRevision] = useState(0);
+  const {data: rentals = [], loading, error, refresh} = useLoad(getActiveRentals, employeeError);
   const [search, setSearch] = useState('');
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError('');
-    getActiveRentals().then(data => {
-      if (active) setRentals(data);
-    }).catch(failure => {
-      if (active) setError(returnError(failure));
-    }).finally(() => {
-      if (active) setLoading(false);
-    });
-    return () => {active = false;};
-  }, [revision]);
   const query = search.trim().toLocaleLowerCase('ru-RU');
   const visible = rentals.filter(rental => `${rental.id} ${rental.product_name}`.toLocaleLowerCase('ru-RU').includes(query));
 
   return <>
-    <div className="employee-title"><h1>Возврат товаров</h1><button disabled={loading} onClick={() => setRevision(value => value + 1)}>Обновить аренды</button></div>
+    <div className="employee-title"><h1>Возврат товаров</h1><button disabled={loading} onClick={refresh}>Обновить аренды</button></div>
     <label className="return-search">Найти по номеру аренды или названию<input type="search" value={search} onChange={event => setSearch(event.target.value)}/></label>
     {loading ? <p role="status">Загрузка аренд…</p> : error ? <p className="feedback error" role="alert">{error}</p>
       : visible.length === 0 ? <p role="status">{rentals.length === 0 ? 'Активных аренд в вашем пункте выдачи нет.' : 'Аренды не найдены.'}</p>
@@ -56,55 +40,30 @@ function SavedReturn({result}: {result: ReturnResult}) {
 }
 
 function RentalReturn({rentalId}: {rentalId: string}) {
-  const [rental, setRental] = useState<RentalForReturn | null>(null);
-  const [revision, setRevision] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const {data: rental, setData, loading, error, setError, refresh} =
+    useLoad(() => getRentalForReturn(rentalId), employeeError);
   const [busy, setBusy] = useState(false);
-  const [needsRefresh, setNeedsRefresh] = useState(false);
-  const [error, setError] = useState('');
-  const inFlight = useRef(false);
-
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError('');
-    getRentalForReturn(rentalId).then(data => {
-      if (active) {
-        setRental(data);
-        setNeedsRefresh(false);
-      }
-    }).catch(failure => {
-      if (active) {
-        setError(returnError(failure));
-        setNeedsRefresh(true);
-      }
-    }).finally(() => {if (active) setLoading(false);});
-    return () => {active = false;};
-  }, [rentalId, revision]);
   const result = rental?.return_result;
 
   async function confirm(input: ReturnInput) {
-    if (inFlight.current || needsRefresh || loading || !rental || rental.status !== 'active' || result) return;
-    inFlight.current = true;
+    if (busy || loading || error || rental?.status !== 'active') return;
     setBusy(true);
-    setError('');
     try {
       const saved = await submitReturn(rentalId, input);
-      if (saved.product_item_id !== rental.product_item_id) throw new ApiError('invalid_return_response', 'Экземпляр в ответе изменился.');
-      setRental({...rental, status: 'completed', return_result: saved});
+      if (saved.product_item_id !== rental.product_item_id) throw new Error();
+      setData({...rental, status: 'completed', return_result: saved});
     } catch (failure) {
-      const uncertain = !(failure instanceof ApiError) || failure.status === 0 || failure.status >= 500;
-      setNeedsRefresh(true);
-      setError(`${returnError(failure)}${uncertain ? ' Результат возврата пока неизвестен.' : ''} Нажмите «Обновить данные», чтобы проверить состояние аренды перед новой попыткой.`);
+      const unknown = !(failure instanceof ApiError) || failure.status < 400 || failure.status >= 500;
+      setError((unknown ? 'Результат возврата пока неизвестен.' : employeeError(failure))
+        + ' Нажмите «Обновить данные» перед новой попыткой.');
     } finally {
-      inFlight.current = false;
       setBusy(false);
     }
   }
 
   return <>
     <Link to="/employee/rentals">← Активные аренды пункта выдачи</Link>
-    <div className="employee-title"><h1>Возврат и осмотр</h1><button disabled={loading || busy} onClick={() => setRevision(value => value + 1)}>Обновить данные</button></div>
+    <div className="employee-title"><h1>Возврат и осмотр</h1><button disabled={loading || busy} onClick={refresh}>Обновить данные</button></div>
     <p className="reservation-number">Аренда {rentalId}</p>
     {error && <p role="alert" className="feedback error">{error}</p>}
     {loading ? <p role="status">Загрузка аренды…</p> : result ? <SavedReturn result={result}/>
@@ -112,7 +71,7 @@ function RentalReturn({rentalId}: {rentalId: string}) {
         <dl className="employee-summary"><div><dt>Товар</dt><dd>{rental.product_name}</dd></div>
           <div><dt>Экземпляр</dt><dd>№{rental.product_item_id}</dd></div>
           <div><dt>Пункт выдачи</dt><dd>№{rental.pickup_point_id}</dd></div></dl>
-        <ReturnInspectionForm rental={rental} disabled={busy || needsRefresh} onConfirm={input => void confirm(input)}/>
+        <ReturnInspectionForm rental={rental} disabled={busy || !!error} onConfirm={input => void confirm(input)}/>
       </>}
     {busy && <p role="status">Сохраняем возврат…</p>}
   </>;
