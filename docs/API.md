@@ -2,6 +2,10 @@
 
 Historical S3-P6 snapshot, 2026-12-01 against develop `e4093ed708d0b552ea1add65bb6ccc95821d3372` (merged through PR #26). S3-P6 adds two separately approved customer rental GETs and consumes the existing debt/settlement API. Models, migrations and financial services are unchanged. Earlier contracts and dated results remain below.
 
+Учебная ветка от develop `0b528c9` сохраняет все именованные HTTP-маршруты и публичные
+поля. DRF OPTIONS для объединённых viewset может описывать общий обработчик.
+Правила владельца, ПВ, CSRF и sandbox сохраняются. Подробности — в [отчёте защиты](DEFENSE_REFACTOR_REPORT.md).
+
 | Method | Path | Current contract |
 |---|---|---|
 | GET | `/api/categories/`, `/api/categories/{id}/` | Category id/name; details below |
