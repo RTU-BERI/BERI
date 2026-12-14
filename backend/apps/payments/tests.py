@@ -38,6 +38,9 @@ class ReturnBillingTests(PhysicalFlow, TransactionTestCase):
         key = {"idempotency_key": str(uuid4())}
         self.assertEqual(api(self.other).post(url, key, format="json").status_code, 404)
         self.assertEqual(self.client.post(url, key | {"amount": "0.20"}, format="json").status_code, 400)
+        reserved = {"idempotency_key": f"rental:{uuid4()}:initial"}
+        self.assertEqual(self.client.post(url, reserved, format="json").status_code, 409)
+        self.assertFalse(Payment.objects.filter(**reserved).exists())
         with override_settings(PAYMENT_TEST_SCENARIO="succeeded"):
             settled = self.client.post(url, key, format="json")
             replay = self.client.post(url, key, format="json")

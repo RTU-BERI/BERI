@@ -1,6 +1,7 @@
-﻿"""Isolated payment adapters used by the payments application."""
+"""Isolated payment adapters used by the payments application."""
 
 from dataclasses import dataclass
+from django.conf import settings
 from decimal import Decimal
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -30,63 +31,29 @@ class TestPaymentAdapter:
 
         self.scenario = scenario
 
-    def charge(
-        self,
-        *,
-        operation_id: UUID,
-        amount: Decimal,
-        idempotency_key: str,
-    ) -> PaymentResult:
-        """Return a controlled synthetic result without contacting a provider."""
-
+    def charge(self, *, operation_id: UUID, amount: Decimal, idempotency_key: str) -> PaymentResult:
         if not isinstance(operation_id, UUID):
             raise PaymentAdapterError("A valid operation identifier is required.")
-
         if not isinstance(amount, Decimal) or not amount.is_finite() or amount <= 0:
             raise PaymentAdapterError("A positive finite Decimal amount is required.")
-
-        if (
-            not isinstance(idempotency_key, str)
-            or not idempotency_key.strip()
-            or len(idempotency_key) > 255
-        ):
+        if not valid_key(idempotency_key):
             raise PaymentAdapterError("A valid idempotency key is required.")
 
-        synthetic_id = uuid5(
-            NAMESPACE_URL,
-            f"beri-test-payment:{operation_id}:{idempotency_key}",
-        )
-
+        token = uuid5(NAMESPACE_URL, f"beri-test-payment:{operation_id}:{idempotency_key}")
         if self.scenario == "failed":
-            return PaymentResult(
-                status="failed",
-                external_id=f"test-{synthetic_id}",
-                failure_code="test_declined",
-                failure_message="Synthetic payment failure.",
-            )
+            return PaymentResult("failed", f"test-{token}", "test_declined", "Synthetic payment failure.")
+        return PaymentResult(self.scenario, f"test-{token}")
 
-        return PaymentResult(
-            status=self.scenario,
-            external_id=f"test-{synthetic_id}",
-        )
+
+def valid_key(value):
+    return isinstance(value, str) and bool(value.strip()) and len(value) <= 255
+
 
 def get_payment_adapter():
-    """Return the configured payment adapter."""
-
-    from django.conf import settings
-
     if settings.PAYMENT_ADAPTER == "disabled":
         raise PaymentAdapterError("Payment adapter is disabled.")
-
-    if settings.PAYMENT_ADAPTER == "test":
-        if not settings.DEBUG:
-            raise PaymentAdapterError(
-                "Test payment adapter is allowed only in DEBUG mode."
-            )
-
-        return TestPaymentAdapter(
-            scenario=settings.PAYMENT_TEST_SCENARIO,
-        )
-
-    raise PaymentAdapterError("Unsupported payment adapter configuration.")
-
+    if settings.PAYMENT_ADAPTER != "test":
+        raise PaymentAdapterError("Unsupported payment adapter configuration.")
+    if not settings.DEBUG:
+        raise PaymentAdapterError("Test payment adapter is allowed only in DEBUG mode.")
+    return TestPaymentAdapter(settings.PAYMENT_TEST_SCENARIO)

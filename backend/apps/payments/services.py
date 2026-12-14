@@ -1,4 +1,3 @@
-
 """Trusted payment-attempt orchestration."""
 
 import logging
@@ -13,7 +12,7 @@ from django.utils import timezone
 from apps.payments.adapters import (
     PaymentAdapterError,
     PaymentResult,
-    get_payment_adapter,
+    get_payment_adapter, valid_key,
 )
 from apps.accounts.models import Account
 from apps.payments.models import Debt, Payment, PaymentMethod
@@ -35,59 +34,19 @@ def has_open_debt(customer_id):
 
 def lock_default_payment_method(customer_id):
     """Return a validated default method while the caller holds the account lock."""
-    method = (
-        PaymentMethod.objects.select_for_update(no_key=True)
-        .filter(
-            customer_account_id=customer_id,
-            is_default=True,
-            status=PaymentMethod.Status.ACTIVE,
-            verification_status=PaymentMethod.VerificationStatus.CONFIRMED,
-        )
-        .first()
-    )
-    if method is not None:
+    method = PaymentMethod.objects.select_for_update(no_key=True).filter(
+        customer_account_id=customer_id, is_default=True,
+        status=PaymentMethod.Status.ACTIVE, verification_status=PaymentMethod.VerificationStatus.CONFIRMED,
+    ).first()
+    if method:
         method.full_clean()
     return method
 
 
-def _validate_idempotency_key(value):
-    if (
-        not isinstance(value, str)
-        or not value.strip()
-        or len(value) > 255
-    ):
-        raise PaymentServiceError("A valid idempotency key is required.")
-
-    return value
-
-
-def _validate_payment_method(rental):
-    payment_method = rental.payment_method
-    if payment_method.status != PaymentMethod.Status.ACTIVE:
-        raise PaymentServiceError("Payment method is not active.")
-
-    if (
-        payment_method.verification_status
-        != PaymentMethod.VerificationStatus.CONFIRMED
-    ):
-        raise PaymentServiceError("Payment method is not confirmed.")
-
-    if (
-        payment_method.customer_account_id
-        != rental.reservation.customer_account_id
-    ):
-        raise PaymentServiceError("Payment method ownership is invalid.")
-
-
 def _check_replay(payment, rental):
-    if (
-        payment.rental_id != rental.pk
-        or payment.payment_method_id != rental.payment_method_id
-        or payment.amount != rental.final_amount
-    ):
-        raise PaymentServiceError(
-            "Idempotency key was already used for another payment request."
-        )
+    if (payment.rental_id != rental.pk or payment.payment_method_id != rental.payment_method_id
+            or payment.amount != rental.final_amount):
+        raise PaymentServiceError("Idempotency key was already used for another payment request.")
 
 
 def _lock_rental(rental_id):
@@ -113,9 +72,8 @@ def _lock_rental(rental_id):
 
 def _sync_debt(rental, payment, now):
     """Caller holds Customer -> Rental -> Payment. Debt is always locked last."""
-    if (payment.amount != rental.final_amount
-            or payment.payment_method_id != rental.payment_method_id
-            or rental.payment_method.customer_account_id != rental.reservation.customer_account_id):
+    _check_replay(payment, rental)
+    if rental.payment_method.customer_account_id != rental.reservation.customer_account_id:
         raise PaymentServiceError("Payment does not cover the rental obligation.")
     debt = Debt.objects.select_for_update().filter(rental=rental).first()
     if debt is not None:
@@ -127,8 +85,7 @@ def _sync_debt(rental, payment, now):
     # A historical failed replay must never reopen a subsequently paid debt.
     succeeded = Payment.objects.filter(rental=rental, status=Payment.Status.SUCCEEDED).first()
     if succeeded is not None:
-        if succeeded.amount != rental.final_amount or succeeded.payment_method_id != rental.payment_method_id:
-            raise PaymentServiceError("Successful payment does not cover the rental.")
+        _check_replay(succeeded, rental)
         if debt is not None and debt.status == Debt.Status.OPEN:
             debt.status, debt.settled_at = Debt.Status.PAID, now
             debt.full_clean()
@@ -155,23 +112,23 @@ def _sync_debt(rental, payment, now):
 
 def create_payment_attempt(*, rental_id, idempotency_key,
                            customer_account_id=None, debt_id=None):
-    """Prepare once, charge outside atomic, then record the trusted result.
-
-    Optional customer/debt IDs are supplied only by the owner-authorized debt
-    service. Existing trusted callers retain the original two-argument contract.
-    Call from autocommit: a caller must not wrap the adapter in its own atomic.
-    """
-    key = _validate_idempotency_key(idempotency_key)
-    with transaction.atomic():
+    """Только создатель pending вызывает адаптер, строго между двумя транзакциями."""
+    key = idempotency_key
+    if not valid_key(key):
+        raise PaymentServiceError("A valid idempotency key is required.")
+    with transaction.atomic(), private_queries("default"):
         customer, rental = _lock_rental(rental_id)
         if customer_account_id is not None and (
             customer.pk != customer_account_id or not customer.is_active
             or customer.account_type != Account.AccountType.CUSTOMER
         ):
             raise PermissionDenied("Недостаточно прав для погашения задолженности.")
+
         if debt_id is not None:
             if customer_account_id is None:
                 raise PermissionDenied("Погашение требует удостоверенного владельца.")
+            if key.startswith("rental:") and key.endswith(":initial"):
+                raise PaymentServiceError("Ключ зарезервирован для автоматической оплаты.")
             debt = Debt.objects.filter(pk=debt_id, rental=rental).first()
             if debt is None or debt.amount != rental.final_amount:
                 raise PaymentServiceError("Debt is missing or its amount is inconsistent.")
@@ -179,64 +136,58 @@ def create_payment_attempt(*, rental_id, idempotency_key,
                 debt.full_clean()
             except ValidationError as exc:
                 raise PaymentServiceError("Debt history is inconsistent.") from exc
+        elif key == f"rental:{rental.pk}:initial":
+            # Проверка под блокировкой защищает восстановление даже при другом ключе попытки.
+            previous = rental.payments.first()
+            if previous:
+                return previous
 
-        payment_method = rental.payment_method
-        with private_queries("default"):
-            existing = Payment.objects.filter(idempotency_key=key).first()
-        if existing is not None:
-            # Reject a foreign global key before locking another rental's Payment.
-            _check_replay(existing, rental)
-            payment = Payment.objects.select_for_update().get(pk=existing.pk)
-            _check_replay(payment, rental)
+        attempts = rental.payments.select_for_update()
+        existing = Payment.objects.filter(idempotency_key=key).first()
+        if existing:
+            _check_replay(existing, rental)  # чужой платёж не блокируем
+            payment = attempts.get(pk=existing.pk)
             _sync_debt(rental, payment, timezone.now())
-            # Including pending: only the creator can dispatch this operation.
             return payment
-
-        succeeded = Payment.objects.filter(rental=rental, status=Payment.Status.SUCCEEDED).first()
-        if succeeded is not None:
-            if debt_id is not None:
-                succeeded = Payment.objects.select_for_update().get(pk=succeeded.pk)
-                _sync_debt(rental, succeeded, timezone.now())
-                return succeeded
-            raise PaymentServiceError("Rental already has a successful payment.")
-        if Payment.objects.filter(rental=rental, status=Payment.Status.PENDING).exists():
+        succeeded = attempts.filter(status=Payment.Status.SUCCEEDED).first()
+        if succeeded:
+            if debt_id is None:
+                raise PaymentServiceError("Rental already has a successful payment.")
+            _sync_debt(rental, succeeded, timezone.now())
+            return succeeded
+        if attempts.filter(status=Payment.Status.PENDING).exists():
             raise PaymentServiceError("Another payment attempt is already pending.")
         if debt_id is not None and debt.status != Debt.Status.OPEN:
             raise PaymentServiceError("Debt is not open.")
-        _validate_payment_method(rental)
-        # Configuration validation is local; do not reserve an undispatchable row.
+
+        method = rental.payment_method
+        if (method.customer_account_id != customer.pk or method.status != "active"
+                or method.verification_status != "confirmed"):
+            raise PaymentServiceError("Payment method is not usable by this customer.")
         try:
             adapter = get_payment_adapter()
         except PaymentAdapterError as exc:
             raise PaymentServiceError("Payment processing is currently unavailable.") from exc
-        payment = Payment(id=uuid.uuid4(), rental=rental, payment_method=payment_method,
-                          idempotency_key=key, amount=rental.final_amount,
-                          status=Payment.Status.PENDING, created_at=timezone.now())
+        payment = Payment(rental=rental, payment_method=method, idempotency_key=key,
+                          amount=rental.final_amount, status=Payment.Status.PENDING, created_at=timezone.now())
         try:
             payment.full_clean()
-            with private_queries("default"):
-                models.Model.save(payment, force_insert=True)
+            models.Model.save(payment, force_insert=True)
         except (IntegrityError, ValidationError) as exc:
             raise PaymentServiceError("Payment attempt conflicts with an existing operation.") from exc
 
     # A crash/unknown adapter error leaves pending. Replays never charge again.
     try:
-        result = adapter.charge(operation_id=payment.pk, amount=payment.amount,
-                                idempotency_key=key)
+        result = adapter.charge(operation_id=payment.pk, amount=payment.amount, idempotency_key=key)
     except PaymentAdapterError as exc:
         raise PaymentServiceError("Payment adapter rejected the request.") from exc
     return record_payment_result(payment_id=payment.pk, result=result)
 
 
 def record_payment_result(*, payment_id, result):
-    """Trusted internal finalization/reconciliation; NEVER exposed as a client API.
-
-    A future authenticated provider adapter can submit a final result for the
-    same operation after pending. This function neither polls nor charges.
-    """
+    """Только внутреннее подтверждение результата. Повтор не меняет финальный статус."""
     if (not isinstance(result, PaymentResult) or result.status not in Payment.Status.values
-            or not isinstance(result.external_id, str) or not result.external_id.strip()
-            or len(result.external_id) > 255):
+            or not valid_key(result.external_id)):
         raise PaymentServiceError("Payment adapter returned an invalid result.")
     if result.status != Payment.Status.FAILED and (
         result.failure_code is not None or result.failure_message is not None
@@ -250,7 +201,7 @@ def record_payment_result(*, payment_id, result):
     if rental_id is None:
         raise PaymentServiceError("Payment was not found.")
     try:
-        with transaction.atomic():
+        with transaction.atomic(), private_queries("default"):
             _, rental = _lock_rental(rental_id)
             payment = Payment.objects.select_for_update().get(pk=payment_id)
             if payment.rental_id != rental.pk:
@@ -264,15 +215,16 @@ def record_payment_result(*, payment_id, result):
                 _sync_debt(rental, payment, timezone.now())
                 return payment
             now = timezone.now()
-            updates = {"external_id": result.external_id}
+            payment.external_id = result.external_id
+            payment.status = result.status
             if result.status != Payment.Status.PENDING:
-                updates.update(status=result.status, resolved_at=now,
-                               failure_code=result.failure_code, failure_message=result.failure_message)
-            for field, value in updates.items():
-                setattr(payment, field, value)
+                payment.resolved_at = now
+                payment.failure_code = result.failure_code
+                payment.failure_message = result.failure_message
             payment.full_clean()
-            with private_queries("default"):
-                models.QuerySet.update(Payment.objects.filter(pk=payment.pk), **updates)
+            models.Model.save(payment, update_fields=(
+                "external_id", "status", "resolved_at", "failure_code", "failure_message",
+            ))
             _sync_debt(rental, payment, now)
 
             if payment.status != Payment.Status.PENDING:
@@ -314,15 +266,9 @@ def settle_debt(*, customer_account_id, debt_id, idempotency_key):
 def initial_payment(rental_id):
     """One initial operation; callers/recovery may retry preparation, never a charge."""
     try:
-        rental = Rental.objects.get(pk=rental_id)
-        if rental.status != Rental.Status.COMPLETED or rental.final_amount <= 0:
+        if not Rental.objects.filter(pk=rental_id, status=Rental.Status.COMPLETED, final_amount__gt=0).exists():
             return
-        # Existing history (including failed or unknown) must not be charged again.
-        existing = Payment.objects.filter(rental_id=rental_id).first()
-        if existing is not None:
-            return existing
-        return create_payment_attempt(rental_id=rental_id,
-                               idempotency_key=f"rental:{rental_id}:initial")
+        return create_payment_attempt(rental_id=rental_id, idempotency_key=f"rental:{rental_id}:initial")
     except Exception:
         # Return is committed. No adapter payload/token or traceback in this log.
         logging.getLogger(__name__).warning("Initial rental payment requires review: %s", rental_id)
@@ -355,23 +301,22 @@ def manage_payment_method(*, customer_account_id, action, method_id=None):
             return _new_test_method(customer, is_default=False)
         if action not in {"default", "deactivate"}:
             raise PaymentServiceError("Unknown payment-method operation.")
-        methods = list(PaymentMethod.objects.select_for_update().filter(
-            customer_account=customer).order_by("pk"))
-        method = next((m for m in methods if m.pk == method_id), None)
+        methods = customer.payment_methods.select_for_update()
+        method = methods.filter(pk=method_id).first()
         if method is None:
             raise PermissionDenied("Средство не найдено.")
         if action == "default":
             if method.status != "active" or method.verification_status != "confirmed":
                 raise PaymentServiceError("Нельзя назначить это средство основным.")
-            for previous in methods:
-                if previous.is_default and previous.pk != method.pk:
-                    previous.is_default = False
-                    models.Model.save(previous, update_fields=("is_default",))
+            previous = methods.filter(is_default=True).exclude(pk=method.pk).first()
+            if previous:
+                previous.is_default = False
+                models.Model.save(previous, update_fields=("is_default",))
             method.is_default = True
         elif method.status == "inactive":
             return method
         else:
-            rentals = Rental.objects.filter(payment_method=method)
+            rentals = method.rentals.all()
             unpaid = rentals.filter(status=Rental.Status.COMPLETED, final_amount__gt=0).exclude(
                 payments__status=Payment.Status.SUCCEEDED)
             if (rentals.filter(status=Rental.Status.ACTIVE).exists() or unpaid.exists()

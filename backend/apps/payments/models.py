@@ -14,7 +14,18 @@ from . import privacy
 from apps.model_writes import ServiceRecord
 
 
-class PaymentMethod(ServiceRecord):
+class FinancialRecord(ServiceRecord):
+    class Meta:
+        abstract = True
+
+    def full_clean(self, *args, **kwargs):
+        return privacy.safe_full_clean(self, *args, **kwargs)
+
+    def __str__(self):
+        return str(self.pk)
+
+
+class PaymentMethod(FinancialRecord):
     class Status(models.TextChoices):
         ACTIVE = "active", "Active"
         INACTIVE = "inactive", "Inactive"
@@ -37,12 +48,9 @@ class PaymentMethod(ServiceRecord):
     expires_year = models.SmallIntegerField(null=True, blank=True)
     is_default = models.BooleanField()
     status = models.CharField(max_length=20, choices=Status.choices)
-    verification_status = models.CharField(
-        max_length=20, choices=VerificationStatus.choices
-    )
+    verification_status = models.CharField(max_length=20, choices=VerificationStatus.choices)
     created_at = models.DateTimeField()
     deactivated_at = models.DateTimeField(null=True, blank=True)
-
 
     class Meta:
         db_table = "payment_method"
@@ -151,14 +159,6 @@ class PaymentMethod(ServiceRecord):
         if errors:
             raise ValidationError(errors)
 
-    def full_clean(self, *args, **kwargs):
-        return privacy.safe_full_clean(self, *args, **kwargs)
-
-    def __str__(self):
-        return str(self.pk)
-
-    def __repr__(self):
-        return f"<PaymentMethod: {self.pk}>"
 
 
 _MAX_FINANCIAL_AMOUNT = Decimal("9999999999.99")
@@ -176,33 +176,25 @@ def _validate_financial_times(instance, names):
         raise ValidationError(errors)
 
 
-class Payment(ServiceRecord):
+class Payment(FinancialRecord):
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
         SUCCEEDED = "succeeded", "Succeeded"
         FAILED = "failed", "Failed"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    rental = models.ForeignKey(
-        "rentals.Rental", on_delete=models.PROTECT, related_name="payments"
-    )
+    rental = models.ForeignKey("rentals.Rental", on_delete=models.PROTECT, related_name="payments")
     payment_method = models.ForeignKey(
         PaymentMethod, on_delete=models.PROTECT, related_name="payments"
     )
     external_id = models.CharField(max_length=255, null=True, blank=True)
-    idempotency_key = models.CharField(
-        max_length=255,
-        null=True,
-        blank=True,
-        unique=True,
-    )
+    idempotency_key = models.CharField(max_length=255, null=True, blank=True, unique=True)
     amount = models.DecimalField(max_digits=12, decimal_places=2)
     status = models.CharField(max_length=20, choices=Status.choices)
     failure_code = models.CharField(max_length=100, null=True, blank=True)
     failure_message = models.TextField(null=True, blank=True)
     created_at = models.DateTimeField()
     resolved_at = models.DateTimeField(null=True, blank=True)
-
 
     class Meta:
         db_table = "payment"
@@ -264,30 +256,19 @@ class Payment(ServiceRecord):
                 {"external_id": "Provide a nonblank opaque ID or leave it unset."}
             )
 
-    def full_clean(self, *args, **kwargs):
-        return privacy.safe_full_clean(self, *args, **kwargs)
-
-    def __str__(self):
-        return str(self.pk)
-
-    def __repr__(self):
-        return f"<Payment: {self.pk}>"
 
 
-class Debt(ServiceRecord):
+class Debt(FinancialRecord):
     class Status(models.TextChoices):
         OPEN = "open", "Open"
         PAID = "paid", "Paid"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    rental = models.OneToOneField(
-        "rentals.Rental", on_delete=models.PROTECT, related_name="debt"
-    )
+    rental = models.OneToOneField("rentals.Rental", on_delete=models.PROTECT, related_name="debt")
     amount = models.DecimalField(max_digits=12, decimal_places=2)
     status = models.CharField(max_length=20, choices=Status.choices)
     created_at = models.DateTimeField()
     settled_at = models.DateTimeField(null=True, blank=True)
-
 
     class Meta:
         db_table = "debt"
@@ -319,12 +300,3 @@ class Debt(ServiceRecord):
     def clean(self):
         super().clean()
         _validate_financial_times(self, ("created_at", "settled_at"))
-
-    def full_clean(self, *args, **kwargs):
-        return privacy.safe_full_clean(self, *args, **kwargs)
-
-    def __str__(self):
-        return str(self.pk)
-
-    def __repr__(self):
-        return f"<Debt: {self.pk}>"
