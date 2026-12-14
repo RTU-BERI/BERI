@@ -8,14 +8,13 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.utils import NotSupportedError
 from django.utils import timezone
 
 from . import privacy
-from .managers import FinancialHistoryManager, PaymentMethodManager
+from apps.model_writes import ServiceRecord
 
 
-class PaymentMethod(models.Model):
+class PaymentMethod(ServiceRecord):
     class Status(models.TextChoices):
         ACTIVE = "active", "Active"
         INACTIVE = "inactive", "Inactive"
@@ -44,7 +43,6 @@ class PaymentMethod(models.Model):
     created_at = models.DateTimeField()
     deactivated_at = models.DateTimeField(null=True, blank=True)
 
-    objects = PaymentMethodManager()
 
     class Meta:
         db_table = "payment_method"
@@ -156,12 +154,6 @@ class PaymentMethod(models.Model):
     def full_clean(self, *args, **kwargs):
         return privacy.safe_full_clean(self, *args, **kwargs)
 
-    def save(self, *args, **kwargs):
-        raise NotSupportedError("Use the payment-method services to save records.")
-
-    def delete(self, *args, **kwargs):
-        raise NotSupportedError("Payment-method history cannot be deleted.")
-
     def __str__(self):
         return str(self.pk)
 
@@ -184,7 +176,7 @@ def _validate_financial_times(instance, names):
         raise ValidationError(errors)
 
 
-class Payment(models.Model):
+class Payment(ServiceRecord):
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
         SUCCEEDED = "succeeded", "Succeeded"
@@ -211,7 +203,6 @@ class Payment(models.Model):
     created_at = models.DateTimeField()
     resolved_at = models.DateTimeField(null=True, blank=True)
 
-    objects = FinancialHistoryManager()
 
     class Meta:
         db_table = "payment"
@@ -274,13 +265,7 @@ class Payment(models.Model):
             )
 
     def full_clean(self, *args, **kwargs):
-        return privacy.safe_financial_full_clean(self, *args, **kwargs)
-
-    def save(self, *args, **kwargs):
-        raise NotSupportedError("Payment writes require a trusted financial service.")
-
-    def delete(self, *args, **kwargs):
-        raise NotSupportedError("Payment history cannot be deleted.")
+        return privacy.safe_full_clean(self, *args, **kwargs)
 
     def __str__(self):
         return str(self.pk)
@@ -289,7 +274,7 @@ class Payment(models.Model):
         return f"<Payment: {self.pk}>"
 
 
-class Debt(models.Model):
+class Debt(ServiceRecord):
     class Status(models.TextChoices):
         OPEN = "open", "Open"
         PAID = "paid", "Paid"
@@ -303,7 +288,6 @@ class Debt(models.Model):
     created_at = models.DateTimeField()
     settled_at = models.DateTimeField(null=True, blank=True)
 
-    objects = FinancialHistoryManager()
 
     class Meta:
         db_table = "debt"
@@ -337,13 +321,7 @@ class Debt(models.Model):
         _validate_financial_times(self, ("created_at", "settled_at"))
 
     def full_clean(self, *args, **kwargs):
-        return privacy.safe_financial_full_clean(self, *args, **kwargs)
-
-    def save(self, *args, **kwargs):
-        raise NotSupportedError("Debt writes require a trusted financial service.")
-
-    def delete(self, *args, **kwargs):
-        raise NotSupportedError("Debt history cannot be deleted.")
+        return privacy.safe_full_clean(self, *args, **kwargs)
 
     def __str__(self):
         return str(self.pk)

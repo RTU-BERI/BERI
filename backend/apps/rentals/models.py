@@ -6,10 +6,9 @@ from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.utils import NotSupportedError
 from django.utils import timezone
 
-from .managers import ServiceOnlyManager
+from apps.model_writes import ServiceRecord
 
 
 MAX_AMOUNT = Decimal("9999999999.99")
@@ -27,7 +26,7 @@ def _validate_aware_times(instance, names):
         raise ValidationError(errors)
 
 
-class Rental(models.Model):
+class Rental(ServiceRecord):
     class Status(models.TextChoices):
         ACTIVE = "active", "Active"
         COMPLETED = "completed", "Completed"
@@ -67,7 +66,6 @@ class Rental(models.Model):
         max_digits=12, decimal_places=2, null=True, blank=True
     )
 
-    objects = ServiceOnlyManager()
 
     class Meta:
         db_table = "rental"
@@ -120,14 +118,8 @@ class Rental(models.Model):
         super().clean()
         _validate_aware_times(self, ("started_at", "ended_at"))
 
-    def save(self, *args, **kwargs):
-        raise NotSupportedError("Use the rental services to save rental history.")
 
-    def delete(self, *args, **kwargs):
-        raise NotSupportedError("Rental history cannot be deleted.")
-
-
-class Inspection(models.Model):
+class Inspection(ServiceRecord):
     class Type(models.TextChoices):
         PRE_ISSUE = "pre_issue", "Before issue"
         RETURN = "return", "Return"
@@ -162,7 +154,6 @@ class Inspection(models.Model):
     customer_confirmed_at = models.DateTimeField(null=True, blank=True)
     inspected_at = models.DateTimeField()
 
-    objects = ServiceOnlyManager()
 
     class Meta:
         db_table = "inspection"
@@ -198,14 +189,8 @@ class Inspection(models.Model):
         super().clean()
         _validate_aware_times(self, ("customer_confirmed_at", "inspected_at"))
 
-    def save(self, *args, **kwargs):
-        raise NotSupportedError("Use the rental services to record an inspection.")
 
-    def delete(self, *args, **kwargs):
-        raise NotSupportedError("Inspection history cannot be deleted.")
-
-
-class InspectionProblem(models.Model):
+class InspectionProblem(ServiceRecord):
     class Type(models.TextChoices):
         DAMAGE = "damage", "Damage"
         MALFUNCTION = "malfunction", "Malfunction"
@@ -227,7 +212,6 @@ class InspectionProblem(models.Model):
     )
     missing_quantity = models.IntegerField(null=True, blank=True)
 
-    objects = ServiceOnlyManager()
 
     class Meta:
         db_table = "inspection_problem"
@@ -265,9 +249,3 @@ class InspectionProblem(models.Model):
             raise ValidationError(
                 {"description": "Provide a non-empty problem description."}
             )
-
-    def save(self, *args, **kwargs):
-        raise NotSupportedError("Use the rental services to record problems.")
-
-    def delete(self, *args, **kwargs):
-        raise NotSupportedError("Inspection problems cannot be deleted.")

@@ -4,12 +4,11 @@ import uuid
 
 from django.conf import settings
 from django.db import models
-from django.db.utils import NotSupportedError
 
-from .managers import ServiceOnlyManager
+from apps.model_writes import ServiceRecord
 
 
-class Reservation(models.Model):
+class Reservation(ServiceRecord):
     class Status(models.TextChoices):
         ACTIVE = "active", "Active"
         FULFILLED = "fulfilled", "Fulfilled"
@@ -46,7 +45,6 @@ class Reservation(models.Model):
     cancelled_at = models.DateTimeField(null=True, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
 
-    objects = ServiceOnlyManager()
 
     class Meta:
         db_table = "reservation"
@@ -95,14 +93,8 @@ class Reservation(models.Model):
             ),
         ]
 
-    def save(self, *args, **kwargs):
-        raise NotSupportedError("Use the reservation services to save a reservation.")
 
-    def delete(self, *args, **kwargs):
-        raise NotSupportedError("Reservation history cannot be deleted.")
-
-
-class ReservationItemAssignment(models.Model):
+class ReservationItemAssignment(ServiceRecord):
     id = models.BigAutoField(primary_key=True)
     reservation = models.ForeignKey(
         Reservation,
@@ -126,7 +118,6 @@ class ReservationItemAssignment(models.Model):
     assigned_at = models.DateTimeField()
     released_at = models.DateTimeField(null=True, blank=True)
 
-    objects = ServiceOnlyManager()
 
     class Meta:
         db_table = "reservation_item_assignment"
@@ -161,9 +152,3 @@ class ReservationItemAssignment(models.Model):
                 name="product_item_one_open_assignment",
             ),
         ]
-
-    def save(self, *args, **kwargs):
-        raise NotSupportedError("Use reservation services to save an assignment.")
-
-    def delete(self, *args, **kwargs):
-        raise NotSupportedError("Assignment history cannot be deleted.")

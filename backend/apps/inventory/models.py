@@ -17,7 +17,7 @@ from apps.model_writes import (
     _validation_database,
 )
 
-from .managers import LocationHistoryManager, ProductItemManager
+from apps.model_writes import HistoryQuerySet, ValidatedQuerySet
 from .validators import validate_inventory_code
 
 
@@ -99,7 +99,7 @@ class ProductItem(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
-    objects = ProductItemManager()
+    objects = ValidatedQuerySet.as_manager()
 
     class Meta:
         db_table = "product_item"
@@ -211,7 +211,7 @@ class ProductItemLocationHistory(models.Model):
     valid_from = models.DateTimeField()
     valid_to = models.DateTimeField(null=True, blank=True)
 
-    objects = LocationHistoryManager()
+    objects = HistoryQuerySet.as_manager()
 
     class Meta:
         db_table = "product_item_location_history"

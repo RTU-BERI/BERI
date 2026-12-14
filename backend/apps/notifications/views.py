@@ -20,6 +20,6 @@ class NotificationViewSet(ClientOwnedQuerysetMixin, ReadOnlyModelViewSet):
     def mark_read(self, request, pk):
         notification = self.get_object()
         if notification.read_at is None:
-            notification.read_at = timezone.now()
-            notification.save(update_fields=["read_at"])
+            self.get_queryset().filter(pk=pk, read_at__isnull=True).update(read_at=timezone.now())
+            notification.refresh_from_db(fields=["read_at"])
         return Response(self.get_serializer(notification).data)

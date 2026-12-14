@@ -1,6 +1,28 @@
 """Shared save and validation helpers for catalogue and inventory history."""
 
-from django.db import router
+from django.db import models, router
+from django.db.utils import NotSupportedError
+
+
+def reject_write(*args, **kwargs):
+    raise NotSupportedError("Use an individual validated save or the domain service.")
+
+
+class ValidatedQuerySet(models.QuerySet):
+    update = bulk_create = bulk_update = reject_write
+
+
+class HistoryQuerySet(ValidatedQuerySet):
+    delete = reject_write
+
+
+class ServiceRecord(models.Model):
+    """Историю пишут только сервисы внутри транзакции."""
+    objects = HistoryQuerySet.as_manager()
+    save = delete = reject_write
+
+    class Meta:
+        abstract = True
 
 
 def _validation_database(instance):

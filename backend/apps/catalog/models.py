@@ -17,7 +17,7 @@ from apps.model_writes import (
     _validation_database,
 )
 
-from .managers import ComponentManager, TariffManager, ValidatedCatalogManager
+from apps.model_writes import HistoryQuerySet, ValidatedQuerySet
 from .validators import (
     MAX_HOURLY_RATE,
     validate_positive_hourly_rate,
@@ -74,7 +74,7 @@ class Product(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
-    objects = ValidatedCatalogManager()
+    objects = ValidatedQuerySet.as_manager()
 
     class Meta:
         db_table = "product"
@@ -121,7 +121,7 @@ class CategoryAttribute(models.Model):
     unit = models.CharField(max_length=50, null=True, blank=True)
     is_filterable = models.BooleanField()
 
-    objects = ValidatedCatalogManager()
+    objects = ValidatedQuerySet.as_manager()
 
     class Meta:
         db_table = "category_attribute"
@@ -175,7 +175,7 @@ class ProductAttributeValue(models.Model):
     )
     value_boolean = models.BooleanField(null=True, blank=True)
 
-    objects = ValidatedCatalogManager()
+    objects = ValidatedQuerySet.as_manager()
 
     class Meta:
         db_table = "product_attribute_value"
@@ -279,7 +279,7 @@ class ProductComponent(models.Model):
     name = models.CharField(max_length=150)
     quantity = models.IntegerField(validators=[MinValueValidator(1)])
 
-    objects = ComponentManager()
+    objects = HistoryQuerySet.as_manager()
 
     class Meta:
         db_table = "product_component"
@@ -361,7 +361,7 @@ class ProductTariff(models.Model):
     valid_to = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
-    objects = TariffManager()
+    objects = HistoryQuerySet.as_manager()
 
     class Meta:
         db_table = "product_tariff"

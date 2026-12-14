@@ -10,7 +10,7 @@ from django.db import models, router, transaction
 from django.utils.translation import gettext_lazy as _
 
 from .managers import AccountManager
-from .employee_managers import EmployeeManager
+from .managers import EmployeeManager
 from .validators import (
     PHONE_PATTERN,
     normalize_phone,

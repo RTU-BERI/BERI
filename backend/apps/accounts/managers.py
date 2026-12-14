@@ -2,7 +2,9 @@
 
 from django.contrib.auth.base_user import BaseUserManager
 from django.core.exceptions import ValidationError
+from django.db import models
 
+from apps.model_writes import ValidatedQuerySet
 from .validators import normalize_phone
 
 
@@ -25,23 +27,11 @@ class AccountManager(BaseUserManager):
             status=status,
             **extra_fields,
         )
-        if password is None:
-            # A deliberate password-less account cannot authenticate by password.
-            user.set_unusable_password()
-        else:
-            user.set_password(password)
+        user.set_password(password)  # Django makes None unusable.
         user.save(using=self._db)
         return user
 
-    def create_user(
-        self,
-        phone=None,
-        password=None,
-        *,
-        account_type=None,
-        status=None,
-        **extra_fields,
-    ):
+    def create_user(self, phone=None, password=None, *, account_type=None, status=None, **extra_fields):
         """Create an ordinary account; None gives it an unusable password."""
         if extra_fields.get("is_staff") or extra_fields.get("is_superuser"):
             raise ValueError("create_user cannot grant staff or superuser access.")
@@ -51,15 +41,7 @@ class AccountManager(BaseUserManager):
             phone, password, account_type, status, **extra_fields
         )
 
-    def create_superuser(
-        self,
-        phone=None,
-        password=None,
-        *,
-        account_type=None,
-        status=None,
-        **extra_fields,
-    ):
+    def create_superuser(self, phone=None, password=None, *, account_type=None, status=None, **extra_fields):
         """Create a Django administrator without a third account category."""
         if not isinstance(password, str) or not password:
             raise ValueError("A superuser requires a non-empty password.")
@@ -86,3 +68,8 @@ class AccountManager(BaseUserManager):
         except ValidationError:
             raise self.model.DoesNotExist("Invalid phone identifier.") from None
         return await self.aget(**{self.model.USERNAME_FIELD: phone})
+
+
+class EmployeeManager(models.Manager.from_queryset(ValidatedQuerySet)):
+    def create_employee(self, *, account, pickup_point):
+        return self.create(account=account, pickup_point=pickup_point)

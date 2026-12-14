@@ -64,78 +64,23 @@ def _safe_error_fields(instance, error):
 
 @sensitive_variables("instance", "value", "error")
 def safe_full_clean(instance, *args, **kwargs):
-    """Run base-model validation without returning token-bearing exceptions.
-
-    Field names survive for normal form/error handling; original messages,
-    params, exception instances and driver diagnostics never leave this call.
-    A new exception is raised after the handler has exited, so the discarded
-    validation/driver exception is not retained as its context or cause.
-    """
-    using = instance._state.db or router.db_for_write(
-        type(instance), instance=instance
-    )
-    failure_fields = None
+    """Не возвращаем токен, детали SQL и исходное исключение даже через __context__."""
+    using = instance._state.db or router.db_for_write(type(instance), instance=instance)
+    method = instance._meta.model_name == "paymentmethod"
     with private_queries(using):
-        # CharField.to_python otherwise turns numeric provider IDs into strings.
-        # Inspect the literal input first and preserve valid opaque strings.
-        value = instance.external_id
-        if not isinstance(value, str) or not value.strip() or len(value) > 255:
-            failure_fields = ("external_id",)
+        value = getattr(instance, "external_id", None)
+        if (method or value is not None) and (
+            not isinstance(value, str) or not value.strip() or len(value) > 255
+        ):
+            fields = ("external_id",)
         else:
             try:
-                result = models.Model.full_clean(instance, *args, **kwargs)
+                return models.Model.full_clean(instance, *args, **kwargs)
             except ValidationError as error:
-                failure_fields = _safe_error_fields(instance, error)
-            except DatabaseError:
-                failure_fields = (NON_FIELD_ERRORS,)
-            else:
-                return result
-
-    # Deliberately outside both except handlers: no raw exception chaining.
-    raise ValidationError({
-        name: ValidationError(
-            "Invalid payment method data.", code="invalid_payment_method"
-        )
-        for name in failure_fields
-    }) from None
-
-
-@sensitive_variables("instance", "value", "error")
-def safe_financial_full_clean(instance, *args, **kwargs):
-    """Validate Payment/Debt without exposing operation IDs or failure details.
-
-    Payment has an optional opaque operation ID; Debt has no external ID. This
-    separate entrypoint leaves PaymentMethod's required literal-token contract
-    intact. It never calls the model override recursively.
-    """
-    using = instance._state.db or router.db_for_write(
-        type(instance), instance=instance
-    )
-    failure_fields = None
-    with private_queries(using):
-        has_external_id = any(
-            field.attname == "external_id" for field in instance._meta.concrete_fields
-        )
-        if has_external_id:
-            value = instance.external_id
-            if value is not None and (
-                not isinstance(value, str) or not value.strip() or len(value) > 255
-            ):
-                failure_fields = ("external_id",)
-        if failure_fields is None:
-            try:
-                result = models.Model.full_clean(instance, *args, **kwargs)
-            except ValidationError as error:
-                failure_fields = _safe_error_fields(instance, error)
+                fields = _safe_error_fields(instance, error)
             except (DatabaseError, TypeError, ValueError, OverflowError):
-                failure_fields = (NON_FIELD_ERRORS,)
-            else:
-                return result
+                fields = (NON_FIELD_ERRORS,)
 
-    # Outside the handlers so raw input-bearing exceptions are not retained.
-    raise ValidationError({
-        name: ValidationError(
-            "Invalid financial data.", code="invalid_financial_data"
-        )
-        for name in failure_fields
-    }) from None
+    message = "Invalid payment method data." if method else "Invalid financial data."
+    code = "invalid_payment_method" if method else "invalid_financial_data"
+    raise ValidationError({name: ValidationError(message, code=code) for name in fields}) from None
