@@ -69,14 +69,14 @@ print(sorted(permissions))
 | reservations/services.py, views.py | create_reservation проверяет аккаунт, деньги, ПВ и остаток, назначает экземпляр на 60 минут. cancel_reservation и expire_reservation используют общий путь закрытия. Журнал назначений сохраняется. |
 | rentals/services.py, issuance.py, views.py | record_pre_issue пишет осмотр. replace_after_inspection закрывает проблемное назначение, выбирает замену или оформляет отказ. start_rental фиксирует время, тариф и способ оплаты. |
 | rentals/returns.py, pricing.py, customer_reads.py | complete_return фиксирует осмотр, итог и состояние экземпляра. calculate_rental_cost использует историческую ставку и фактическое время. customer_rentals читает аренду, платежи и долг согласованно. |
-| payments/services.py, adapters.py, privacy.py, views.py | initial_payment вызывает прежний платёжный сервис после коммита. create_payment_attempt резервирует попытку, адаптер запускается вне транзакции, record_payment_result сохраняет результат. manage_payment_method меняет default и отключает безопасное средство, settle_debt платит всю сумму. private_queries подавляет SQL-debug для чувствительных полей. |
+| payments/services.py, adapters.py, privacy.py, views.py | initial_payment вызывает create_payment_attempt после коммита. create_payment_attempt резервирует попытку, адаптер запускается вне транзакции, record_payment_result сохраняет результат. manage_payment_method меняет default и отключает безопасное средство, settle_debt платит всю сумму. private_queries подавляет SQL-debug для чувствительных полей. |
 | notifications/ | create_notification сохраняет событие по ключу. Клиент читает свои записи, отмечает прочитанными и видит счётчик. |
 | main.tsx, App.tsx, shared/api/client.ts | Точка входа React, маршруты и меню. Общий fetch добавляет session cookies и CSRF, нормализует ошибки. |
 | features/auth/, catalog/, product/ | Провайдер сессии и формы, поиск, фильтр, карточка с ценой и выбором ПВ. |
 | features/reservations/, employee/ | Подтверждение, отмена и срок брони. Осмотр, замена, выдача, возврат сотрудником. |
 | features/rentals/, payment-methods/, notifications/ | Состояние аренды, стоимость, долг, средства оплаты и уведомления. Ключ погашения повторяется при неизвестном результате. |
 
-В приложении models.py задаёт поля и ограничения. migrations/ хранит их историю, urls.py содержит маршруты, serializers.py описывает HTTP-поля, tests.py проверяет сценарии. __init__.py обозначает Python-пакет, apps.py регистрирует приложение. package-lock.json фиксирует дерево npm, requirements.txt фиксирует Python-пакеты, tsconfig.json задаёт проверку типов, vite.config.ts задаёт dev-сервер и proxy, playwright.config.ts задаёт браузерный прогон. .gitignore исключает секреты, окружения и сборку.
+В приложении models.py задаёт поля и ограничения. migrations/ хранит их историю, urls.py содержит маршруты, serializers.py описывает HTTP-поля, tests.py проверяет сценарии. `__init__.py` обозначает Python-пакет. Восемь приложений зарегистрированы по путям в INSTALLED_APPS, Django использует стандартный AppConfig. package-lock.json фиксирует дерево npm, requirements.txt фиксирует Python-пакеты, tsconfig.json задаёт проверку типов, vite.config.ts задаёт dev-сервер и proxy, playwright.config.ts задаёт браузерный прогон. .gitignore исключает секреты, окружения и сборку.
 
 ## База данных
 
@@ -254,7 +254,7 @@ id uuid PK, account_id uuid → account (CASCADE), notification_type varchar(32)
 
 Полные поля и статусы перечислены в [API.md](API.md). Прочитайте и выполните цепочку:
 
-1. GET /api/auth/csrf/ → POST /api/auth/register/ → POST /api/auth/login/. Пароль нужен только для входа. GET /api/auth/me/ показывает актуальную сессию.
+1. GET /api/auth/csrf/ → POST /api/auth/register/ → POST /api/auth/login/. Регистрация требует пароль и его подтверждение. Вход открывает сессию. GET /api/auth/me/ показывает актуальную сессию.
 2. GET /api/categories/, /api/products/?search=..., /api/products/{id}/, /api/pickup-points/{id}/ и /api/products/{id}/availability/. Соотнесите карточку с экземплярами.
 3. Создайте средство через POST /api/payment-methods/ с пустым объектом, сделайте его основным. Передайте в POST /api/reservations/ товар, ПВ и UUID запроса. Проверьте свои брони и отмену.
 4. Сотрудник открывает список своего ПВ, сохраняет осмотр назначения и подтверждает выдачу. Отдельно покажите повреждение и замену. Повтор выдачи возвращает ту же аренду.
@@ -298,12 +298,12 @@ id uuid PK, account_id uuid → account (CASCADE), notification_type varchar(32)
 | GET pickup-points/, pickup-points/{id}/ | ПВ с расписанием. Публичный. | PickupPointViewSet |
 | GET products/{id}/availability/ | Остатки по ПВ. Публичный. | inventory/views.py, ProductItem |
 | GET/POST reservations/ | Свой список или product_id, pickup_point_id, request_id → новая/повторная бронь. Клиент. | reservations/views.py → create_reservation |
-| POST reservations/{id}/cancel/ | Своя бронь → отмена или состояние после истечения. Клиент. | cancel_reservation |
+| POST reservations/{id}/cancel/ | Своя бронь → 204 при отмене, 409 при истечении или повторе. Клиент. | cancel_reservation |
 | GET employee/reservations/ | Брони сотрудника по своему ПВ. | EmployeeReservationListAPIView |
 | GET/POST employee/reservations/{id}/inspections/ | Статусы и список осмотров или результат осмотра с номером назначения. Сотрудник ПВ. | PreIssueInspectionView → record_pre_issue |
 | POST employee/reservations/{id}/replace/ | Проблемы, причина и вариант замены/отказа → обновлённое назначение или закрытая бронь. Сотрудник ПВ. | InspectionReplacementView → replace_after_inspection |
 | POST employee/reservations/{id}/issue/ | expected_assignment_id → созданная или уже существующая аренда. Сотрудник ПВ. | RentalStartView → start_rental |
-| GET employee/rentals/, employee/rentals/{id}/ | Список и карточка возврата в ПВ сотрудника. | rentals/views.py, EmployeeRentalListView/DetailView |
+| GET employee/rentals/, employee/rentals/{id}/ | Список и карточка возврата в ПВ сотрудника. | rentals/views.py, EmployeeRentalListView/EmployeeRentalDetailView |
 | POST employee/rentals/{id}/return/ | Булевы результаты, комментарий и проблемы → завершение, итог, осмотр. Сотрудник ПВ. | RentalReturnView → complete_return |
 | GET rentals/, rentals/{id}/ | Своя история, оплаты и долг. Клиент. | CustomerRentalViewSet и customer_rentals |
 | GET/POST payment-methods/ | Свои средства или пустой объект → новое учебное средство. Создание только в sandbox. | PaymentMethodViewSet → manage_payment_method |
@@ -326,3 +326,115 @@ id uuid PK, account_id uuid → account (CASCADE), notification_type varchar(32)
 | payments/tests.py | Завершённая аренда и sandbox. Проверяются failed и один долг, pending, таймаут, повтор, восстановление после коммита, откат, гонка погашения. Для средств — default, отключение после исполнения обязательства, запрет при активной аренде/долге, чужой владелец, закрытый production и конкурентный default. |
 | notifications/tests.py | Созданное событие должно появиться один раз и читаться только владельцем. Отметка прочтения меняет счётчик, повтор события не создаёт строку. |
 | frontend/e2e/ | Подменённые HTTP-ответы дают пять небольших сценариев. Каталог и бронь, осмотр/замена/выдача, потерянный ответ возврата, повтор долга с прежним ключом, способы оплаты и уведомления. Действия браузера и отправленные поля видны в самих тестах. |
+
+## Маршрут изучения этапа 2
+
+Сначала разберите дерево сверху вниз. Затем пройдите таблицы ниже по порядку. Откройте рядом код вызова, модель из раздела «База данных» и тест. Для каждого перехода проговорите вход, изменяемые строки, возможный отказ и то, что останется после отката.
+
+```text
+compose.yaml                          PostgreSQL, порт и volume
+backend/
+  .env.example  requirements.txt      параметры и зависимости
+  manage.py  config/                  команды, settings, urls, asgi, wsgi
+  apps/
+    model_writes.py  test_support.py  общие проверки и подготовка тестов
+    accounts/                         вход, роли и административный доступ
+    catalog/  pickup_points/          описание товара и места выдачи
+    inventory/  reservations/         конкретные вещи, движение и резерв
+    rentals/  payments/               передача вещи и расчёты
+    notifications/                    события клиента
+frontend/
+  index.html  package.json            точка загрузки и команды npm
+  src/
+    main.tsx  App.tsx  style.css      запуск, маршруты и общие стили
+    shared/                           api/client.ts и useLoad.ts
+    features/
+      auth/  catalog/  product/       вход и публичные страницы
+      reservations/  employee/        клиентская бронь и рабочее место
+      rentals/  payment-methods/      аренды, долг и способы оплаты
+      notifications/                  уведомления
+  e2e/                                браузерные сценарии с подменой HTTP
+```
+
+### 1. Запуск, вход и доступ
+
+`config/settings.py` читает окружение, задаёт соединение PostgreSQL, часовой пояс, приложения, пользовательскую модель и параметры сессий. `config/urls.py` соединяет Admin и списки `urlpatterns` приложений. ASGI и WSGI предоставляют серверу объект приложения. `run_local_demo.Command` и `LocalServer.server_bind` проверяют фактическое локальное подключение. Разрешение демонстрации дополнительно проверяет `demo_available`. Закрытый режим регистрации можно показать без изменения аккаунтов.
+
+| Где | Переход от входа к результату |
+|---|---|
+| accounts/validators.py, models.py, managers.py | normalize_phone приводит телефон к общей форме, validate_phone и validate_status отклоняют неверное значение. Account проверяет идентичность при сохранении. AccountManager создаёт пользователя с хешем или суперпользователя, ищет по телефону. EmployeeManager связывает подходящий аккаунт сотрудника с ПВ. |
+| accounts/auth_api.py, backends.py | CsrfView выдаёт cookie. AuthAPIView проверяет CSRF и формирует ошибки. StrictString, Credentials и Registration разбирают строки, телефон и подтверждение. rate_limit ограничивает обращения. RegisterView создаёт клиента. AccountBackend.authenticate проверяет пароль и активность, get_user читает сессию. public_user исключает секреты. MeView возвращает состояние после LoginView и LogoutView. |
+| accounts/access.py, permissions.py | get_active_account и get_employee читают сохранённую роль и ПВ. has_permissions и require_physical_access проверяют назначенные права и место. IsClient и HasDjangoPermissions проверяют запрос. _lookup проверяет путь по связям модели. ClientOwnedQuerysetMixin и EmployeePickupPointQuerysetMixin фильтруют список до поиска объекта. IsClientOwner и CanPerformPhysicalOperation защищают доступ к записи. |
+| accounts/forms.py, admin.py, admin_access.py | AccountCreationForm и AccountChangeForm обрабатывают данные аккаунта, EmployeeForm проверяет привязку. AccountAdmin, EmployeeAdmin и TrustedGroupAdmin используют TrustedAdminMixin. get_urls оборачивает запись, _related_account_ids находит затронутые аккаунты. trusted_admin_transaction блокирует их вместе с инициатором в порядке UUID и повторно проверяет права. save_model и save_related охватывают объект и связи с группами. Отдельный путь смены пароля также проверяет доступ. |
+
+### 2. Подготовка товара и остатка
+
+| Где | Что происходит |
+|---|---|
+| model_writes.py | _save_options разбирает параметры save, _stored_instance находит исходную строку, _full_clean_using запускает проверки на выбранной БД. ValidatedQuerySet закрывает update и массовую запись через reject_write. HistoryQuerySet запрещает также delete, ServiceRecord закрывает прямые save/delete. Внутренний сервис отвечает за валидацию до вызова базового сохранения. |
+| model_writes.py, catalog/models.py | validate_times и validate_period проверяют время, period_constraints создаёт CHECK и EXCLUDE. Для одного товара тарифы 10–11 и 11–12 допустимы, поскольку правая граница исключена. CatalogRecord блокирует исходную строку, _reject_omitted_changes выявляет скрытые изменения при update_fields. ProductTariff сохраняет попадание начала старой аренды в период. |
+| catalog/admin.py, validators.py | CatalogAdmin обрабатывает запрет удаления и ошибку записи. ProductAdmin и ProductCategoryAdmin ведут карточку и категорию. AttributeDefinitionAdmin и CategoryAttributeAdmin определяют доступные свойства. ProductAttributeValueAdmin с ProductAttributeValueForm принимает одно значение подходящего типа. ProductComponentAdmin и ProductTariffAdmin ограничивают изменение истории. Валидаторы проверяют статус и положительную ставку. |
+| catalog/models.py | ProductAttributeValue._parents связывает товар с характеристикой категории. ProductComponent._locked_source блокирует затронутые товары, _check_uninspected исключает изменение состава после осмотра. Так у старого замечания остаётся исходный смысл. |
+| inventory/validators.py, models.py, services.py | validate_inventory_code проверяет код. create_item записывает вещь и место. set_location блокирует вещь, _location_state сверяет текущий ПВ с историей. Предыдущий интервал закрывается, _insert_location_history добавляет новый, _write_current_location меняет ПВ. clear_location передаёт пустой ПВ. Любой сбой отменяет всю операцию. |
+| catalog, pickup_points, inventory | Публичные views из карты HTTP получают фильтр или id. ProductListSerializer даёт краткие поля, ProductDetailSerializer через вложенные сериализаторы и get_tariff добавляет значения, состав и ставку. PickupPointSerializer включает часы. ProductAvailabilityAPIView группирует доступные экземпляры по ПВ. Проверка при записи обязательна даже после положительного ответа. |
+
+### 3. От брони до возврата
+
+1. `CreateReservationSerializer` разбирает товар, ПВ и UUID. `ReservationViewSet.create` вызывает `create_reservation`. Под блокировкой клиент получает прежний результат для того же запроса. Для новой операции проверяются цель, открытый долг и основное активное подтверждённое средство. `available_items` исключает занятые назначения и активные аренды. Создаются Reservation и ReservationItemAssignment, `_set_item_status` меняет статус, `ReservationSerializer` возвращает ответ.
+2. `cancel_reservation` и `expire_reservation` передают причину в `_close_reservation`. Сервис повторно проверяет состояние, время и открытое назначение, освобождает вещь и закрывает интервал. `expire_reservations.Command` ищет кандидатов. `is_reservation_active` учитывает 60 минут при самой выдаче. Для списка сотрудника действует фильтр ПВ.
+3. В `rentals/views.py` метод `EmployeeOperation.post` выбирает входной сериализатор, затем вызывает `execute` нужного обработчика. В `serializers.py` StrictInput отклоняет лишние поля. InspectionObservationSerializer принимает флаги, комментарий и список ProblemInputSerializer. InspectionInputSerializer добавляет назначение, ReplacementInputSerializer — решение о замене или отказе, RentalStartInputSerializer требует номер назначения. ReturnInspectionInputSerializer сохраняет типы JSON для строгой проверки двух флагов сервисом. Ответы строят InspectionSerializer с InspectionProblemSerializer, RentalSerializer, RentalReturnSerializer и EmployeeRentalSummarySerializer.
+4. В `rentals/services.py` контекст `rental_transaction` обеспечивает откат. `_lock_employee` и `_locked_booking` проверяют исполнителя, ПВ, срок и ожидаемое назначение. `_normalize_observation` и `_validate_missing_components` проверяют флаги, текст, идентификаторы и состав. `_existing_inspection`, `_save_observation` и `_insert_observation` отвечают за повтор и запись осмотра с проблемами.
+5. `record_pre_issue` фиксирует предвыдачный осмотр. При проблеме `replace_after_inspection` выводит старую вещь из доступных и завершает назначение. При замене выбирается экземпляр того же товара в том же ПВ, новый осмотр обязателен. Отказ клиента завершает бронь. История прежних назначений остаётся.
+6. В `issuance.py` функция `start_rental` проверяет готовность, долг, средство и тариф. Сохраняются время, ставка и платёжное средство. `_replayed_rental` сверяет полномочия и назначение перед возвратом ранее созданной аренды. Пока аренда активна, числового итога нет.
+7. В `returns.py` функция `complete_return` через `_validate_active_return` сверяет место и состояние. Новый осмотр, проблемы, результат `returned_item_status` и завершение сохраняются вместе. `_replay` проверяет повтор, `return_result` формирует единый ответ. Повреждённый предмет недоступен. `on_commit` запускает оплату после успешного завершения транзакции.
+8. `pricing.py` приводит даты к UTC. `calculate_rental_cost` умножает ставку Decimal на целое число микросекунд и делит на 3 600 000 000. Применяются минимум 1 ₽, HALF_UP до копеек и проверка NUMERIC(12,2). Например, 30 минут по 10,01 ₽ дают 5,005 ₽ и итог 5,01 ₽.
+
+### 4. Деньги, история и уведомления
+
+| Точка входа | Последовательность и результат |
+|---|---|
+| payments/views.py, serializers.py | PaymentMethodViewSet._write проверяет пустое тело. PaymentMethodSerializer возвращает разрешённые поля. DebtViewSet с latest_payment_status читает свои долги. DebtSettlementSerializer принимает ключ. Ответ содержит данные долга и попытки по DebtSerializer и SettlementPaymentSerializer. |
+| payments/services.py | manage_payment_method блокирует клиента, добавляет средство через _new_test_method, меняет основное или отключает допустимое. Открытый долг и незавершённое обязательство ограничивают отключение. lock_default_payment_method проверяет владельца, подтверждение и активность. Команда create_test_payment_method принимает UUID клиента в DEBUG и сохраняет прежний default, если он есть. |
+| payments/models.py, privacy.py | FinancialRecord объединяет проверки PaymentMethod, Payment и Debt. private_queries временно ограничивает отладочный вывод SQL на соединении. safe_full_clean сохраняет проверку модели и исключает чувствительные значения из ошибок. В браузере реквизитов нет. |
+| initial_payment → create_payment_attempt | Из id аренды получается ключ `rental:<uuid>:initial`. _lock_rental блокирует клиента и аренду. История проверяется под блокировкой, _check_replay отвергает чужую операцию. Только создатель pending после фиксации записи вызывает адаптер. |
+| payments/adapters.py → record_payment_result | valid_key проверяет ключ, get_payment_adapter выбирает тестовый режим. TestPaymentAdapter.charge получает UUID, Decimal и ключ, возвращает PaymentResult. Во второй транзакции проверяются статус и внешний идентификатор. _sync_debt связывает результат с полной суммой. Успех завершает расчёт, отказ открывает один долг, pending оставляет исход неизвестным. |
+| process_initial_payments.Command, settle_debt | Команда находит завершённые аренды с положительным итогом без Payment. Клиент для погашения передаёт свой долг и собственный ключ. Повтор неизвестной операции использует прежний ключ. Принудительно менять статус в БД опасно. При pending повторного автоматического списания нет. |
+| rentals/customer_reads.py | customer_rentals через Subquery и JSONBAgg собирает долг и платежи одним SQL-запросом. CustomerRentalViewSet фильтрует владельца, CustomerRentalSerializer отдаёт историю. При конкурентном погашении у одной аренды платежи и долг читаются из одного снимка БД. |
+| notifications/services.py, views.py | create_notification использует пару account и event_key. Источники событий — подтверждение и истечение брони, выдача, возврат, результат оплаты и появление долга. NotificationSerializer ограничивает поля. NotificationViewSet считает непрочитанные и меняет read_at только при первом прочтении. |
+
+### 5. От состояния React до HTTP
+
+Путь начинается в `main.tsx`. В `App.tsx` маршруты выбирают компонент, AuthLayout оформляет вход и регистрацию. При смене пользователя очищаются операции брони и долга. Счётчик перечитывается при фокусе и событии notifications-updated. В CSS отдельных разделов задаются расположение карточек, формы, доступные состояния кнопок и адаптация к ширине.
+
+| Модуль внутри src | Вход, действие и результат |
+|---|---|
+| shared/api/client.ts, shared/useLoad.ts | api передаёт cookies и JSON, ensureCsrf получает токен для записи. record, uuid, date и fieldErrors разбирают данные и ошибки. useLoad принимает чтение и описание ошибки, возвращает данные, loading, error и refresh. Один активный запрос на экземпляр компонента. При смене объекта нужен новый key. |
+| features/auth | AuthProvider и useAuth связывают сессию с интерфейсом. CustomerAccess пропускает клиента к четырём маршрутам. LoginPage.submit читает FormData, выбирает регистрацию или вход, FormFeedback показывает ошибки. Выход закрывает сессию. Права повторно проверяет сервер. |
+| catalog, product | CatalogPage.submit и reset меняют поиск и категорию. api.ts читает списки, карточку и наличие. useReferences готовит соответствия id → товар и ПВ. ProductCard открывает ProductPage. ProductContent показывает тариф через formatDecimal, изображение через ProductImage и доступный ПВ. NotFound показывает отсутствие товара. |
+| reservations | types.ts описывает ответ и названия состояний. api.ts проверяет поля через parseReservation, clockFrom и clockNow привязывают таймер к серверному времени. CreateReservation и CreationForm подтверждают действие. operations.ts хранит запрос по аккаунту. beginOperation выделяет UUID, sendOperation повторно использует обещание или результат. refreshResult уточняет исход. MyReservationsPage выводит ReservationCard с cancel и ReservationCountdown. |
+| employee | EmployeePage выбирает ReservationList и ReservationRoute либо возврат. ReservationIssue.load читает историю. perform передаёт осмотр, замену, отказ или выдачу через api.ts. Там же пути, имена статусов, отображение времени, разбор ошибок и проверка результата. Идентификатор назначения защищает от устаревшего экрана. |
+| employee/ReturnInspectionForm.tsx, RentalReturnPage.tsx | addProblem и updateProblem меняют список замечаний, prepare строит предварительный просмотр. RentalList и RentalRoute выбирают аренду. RentalReturn.confirm отправляет осмотр через submitReturn. При обрыве сначала getRentalForReturn, SavedReturn показывает уже принятый результат. |
+| rentals | MyRentalsPage получает аренды и долги отдельно. RentalCard и Duration показывают время и ставку, PaymentState выводит результат. types.ts и api.ts задают форму данных и проверяют долг. DebtCard.checkIdentity сверяет клиента, act проверяет состояние либо вызывает settleDebt. operations.ts хранит исход по аккаунту и долгу. При unknown beginDebtOperation повторяет ключ, finishDebtOperation меняет только текущую попытку. |
+| payment-methods, notifications | PaymentMethodsPage.change отправляет команду добавления, выбора или отключения. NotificationsPage.read отмечает событие через api.ts и инициирует обновление счётчика. getNotifications и getUnreadCount обслуживают список и меню. |
+
+### 6. Проверка понимания
+
+В `test_support.py` функции api и race готовят запросы и параллельные соединения, Shop создаёт начальные данные, PhysicalFlow проводит выдачу и возврат. В `e2e/customer-fixture.ts` mockCustomer подменяет сессию. Сопоставьте каждую проверку с группами выше. Порядок пунктов внутри строки совпадает с порядком методов в файле.
+
+| tests.py или e2e | Что должно сработать в каждом тесте |
+|---|---|
+| accounts · 4 | 1. Регистрация, вход, смена CSRF, выход. 2. Пропуск токена, чужой Origin и подделка роли отклонены. 3. Проверки неподтверждённого телефона и локального bind. 4. Одних прав staff мало для управления группами. |
+| catalog · 5 | 1. Категория, поиск и ошибочный фильтр. 2. Поля и тариф. 3. Расписание и остаток после переноса. 4. Права и запись через Admin. 5. Пересечение тарифов и повтор кода отклоняет БД. |
+| reservations · 6 | 1. Повтор UUID и освобождение при отмене. 2. Вторая бронь и пустой ПВ. 3. Истечение с сохранением истории. 4. Границы клиента и ПВ. 5. Требуется средство оплаты. 6. Два клиента конкурируют за одну вещь. |
+| rentals · 11 | 1. Две замены сохраняют историю. 2. Отказ блокирует повреждённую вещь. 3. Плохой ввод откатывает осмотр. 4. Выдача только уполномоченным сотрудником нужного ПВ. 5. Истечение запрещает выдачу. 6. Повреждение и сохранённая ставка. 7. Чужой ПВ не принимает. 8. HTTP до своей истории. 9. Два возврата дают один осмотр и оплату. 10. Цикл с реальной сессией и CSRF. 11. Доли часа в Decimal. |
+| payments · 12 | 1. Отказ, долг, запрет служебного ключа, погашение и новая бронь. 2. Гонка погашения. 3. Pending без повторной отправки. 4. Неизвестный исход после фиксации возврата. 5. Восстановление без callback. 6. Откат отменяет callback. 7–8. Неоплаченная аренда и долг защищают средство. 9. Смена default и отключение без токенов. 10. Отказ в приёме реквизитов и подделке владельца. 11. Закрытый режим. 12. Конкурентный выбор default. |
+| notifications · 2 | 1. Одно событие брони и прочтение владельцем. 2. Повторное событие не удваивает число строк. |
+| e2e · 5 | reservations-create проверяет создание, employee — замену и выдачу, employee-return — пропавший ответ возврата, rentals — повтор ключа, payment-methods — средства и уведомления. |
+
+**Почему нельзя повторять pending через минуту?** Первая попытка могла пройти. Система знает о записи, но ещё не получила окончательного результата. Нужна сверка. Команда восстановления обрабатывает отсутствие попытки.
+
+**Зачем проверять долг при выдаче, если бронь уже есть?** С момента брони могли вернуться другие вещи и появиться задолженность. Решение принимается по свежим записям.
+
+**Что переживёт перезагрузку вкладки?** В БД останутся бронь, назначение, осмотры и платежи. Карты операций в памяти React исчезнут. Сначала перечитайте историю и состояние долга. Повтор запроса с прежним ключом и попытка с новым ключом имеют разный смысл.
+
+**Как доказать, что проверка работала с сервером?** В репозитории Playwright подменяет HTTP. При отдельном показе запустите Django и Vite, выполните цикл в двух профилях и перечитайте состояние после обновления страницы. Сверьте идентификаторы и число оплат в истории.
