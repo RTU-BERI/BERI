@@ -11,7 +11,7 @@ from django.db import models
 from django.utils import timezone
 
 from . import privacy
-from apps.model_writes import ServiceRecord
+from apps.model_writes import ServiceRecord, validate_times
 
 
 class FinancialRecord(ServiceRecord):
@@ -37,10 +37,7 @@ class PaymentMethod(FinancialRecord):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     customer_account = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.PROTECT,
-        related_name="payment_methods",
-    )
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="payment_methods")
     external_id = models.CharField(max_length=255)
     brand = models.CharField(max_length=50, null=True, blank=True)
     last4 = models.CharField(max_length=4, null=True, blank=True)
@@ -61,30 +58,21 @@ class PaymentMethod(FinancialRecord):
                 name="payment_method_status_valid",
             ),
             models.CheckConstraint(
-                condition=models.Q(
-                    verification_status__in=["pending", "confirmed", "failed"]
-                ),
+                condition=models.Q(verification_status__in=["pending", "confirmed", "failed"]),
                 name="payment_method_verification_valid",
             ),
             models.CheckConstraint(
                 condition=(
                     models.Q(status="active", deactivated_at__isnull=True)
-                    | models.Q(
-                        status="inactive",
-                        deactivated_at__isnull=False,
-                        deactivated_at__gte=models.F("created_at"),
-                    )
+                    | models.Q(status="inactive", deactivated_at__isnull=False,
+                               deactivated_at__gte=models.F("created_at"))
                 ),
                 name="payment_method_deactivation_valid",
             ),
             models.CheckConstraint(
                 condition=(
                     models.Q(is_default=False)
-                    | models.Q(
-                        is_default=True,
-                        status="active",
-                        verification_status="confirmed",
-                    )
+                    | models.Q(is_default=True, status="active", verification_status="confirmed")
                 ),
                 name="payment_method_default_usable",
             ),
@@ -116,12 +104,8 @@ class PaymentMethod(FinancialRecord):
             ),
             models.CheckConstraint(
                 condition=(
-                    models.Q(
-                        expires_month__isnull=True, expires_year__isnull=True
-                    )
-                    | models.Q(
-                        expires_month__isnull=False, expires_year__isnull=False
-                    )
+                    models.Q(expires_month__isnull=True, expires_year__isnull=True)
+                    | models.Q(expires_month__isnull=False, expires_year__isnull=False)
                 ),
                 name="payment_method_expiry_pair_valid",
             ),
@@ -160,20 +144,7 @@ class PaymentMethod(FinancialRecord):
             raise ValidationError(errors)
 
 
-
 _MAX_FINANCIAL_AMOUNT = Decimal("9999999999.99")
-
-
-def _validate_financial_times(instance, names):
-    errors = {}
-    for name in names:
-        value = getattr(instance, name)
-        if value is not None and (
-            not isinstance(value, datetime) or timezone.is_naive(value)
-        ):
-            errors[name] = "Provide a timezone-aware financial timestamp."
-    if errors:
-        raise ValidationError(errors)
 
 
 class Payment(FinancialRecord):
@@ -184,9 +155,7 @@ class Payment(FinancialRecord):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     rental = models.ForeignKey("rentals.Rental", on_delete=models.PROTECT, related_name="payments")
-    payment_method = models.ForeignKey(
-        PaymentMethod, on_delete=models.PROTECT, related_name="payments"
-    )
+    payment_method = models.ForeignKey(PaymentMethod, on_delete=models.PROTECT, related_name="payments")
     external_id = models.CharField(max_length=255, null=True, blank=True)
     idempotency_key = models.CharField(max_length=255, null=True, blank=True, unique=True)
     amount = models.DecimalField(max_digits=12, decimal_places=2)
@@ -206,31 +175,18 @@ class Payment(FinancialRecord):
             ),
             models.CheckConstraint(
                 condition=(
-                    models.Q(
-                        status="pending",
-                        resolved_at__isnull=True,
-                        failure_code__isnull=True,
-                        failure_message__isnull=True,
-                    )
-                    | models.Q(
-                        status="succeeded",
-                        resolved_at__isnull=False,
-                        resolved_at__gte=models.F("created_at"),
-                        failure_code__isnull=True,
-                        failure_message__isnull=True,
-                    )
-                    | models.Q(
-                        status="failed",
-                        resolved_at__isnull=False,
-                        resolved_at__gte=models.F("created_at"),
-                    )
+                    models.Q(status="pending", resolved_at__isnull=True, failure_code__isnull=True,
+                             failure_message__isnull=True)
+                    | models.Q(status="succeeded", resolved_at__isnull=False,
+                               resolved_at__gte=models.F("created_at"), failure_code__isnull=True,
+                               failure_message__isnull=True)
+                    | models.Q(status="failed", resolved_at__isnull=False,
+                               resolved_at__gte=models.F("created_at"))
                 ),
                 name="payment_state_dates_valid",
             ),
             models.CheckConstraint(
-                condition=models.Q(
-                    amount__gt=0, amount__lte=_MAX_FINANCIAL_AMOUNT
-                ),
+                condition=models.Q(amount__gt=0, amount__lte=_MAX_FINANCIAL_AMOUNT),
                 name="payment_amount_positive_finite",
             ),
             models.UniqueConstraint(
@@ -247,7 +203,7 @@ class Payment(FinancialRecord):
 
     def clean(self):
         super().clean()
-        _validate_financial_times(self, ("created_at", "resolved_at"))
+        validate_times(self, "created_at", "resolved_at")
         value = self.external_id
         if value is not None and (
             not isinstance(value, str) or not value.strip() or len(value) > 255
@@ -255,7 +211,6 @@ class Payment(FinancialRecord):
             raise ValidationError(
                 {"external_id": "Provide a nonblank opaque ID or leave it unset."}
             )
-
 
 
 class Debt(FinancialRecord):
@@ -281,22 +236,17 @@ class Debt(FinancialRecord):
             models.CheckConstraint(
                 condition=(
                     models.Q(status="open", settled_at__isnull=True)
-                    | models.Q(
-                        status="paid",
-                        settled_at__isnull=False,
-                        settled_at__gte=models.F("created_at"),
-                    )
+                    | models.Q(status="paid", settled_at__isnull=False,
+                               settled_at__gte=models.F("created_at"))
                 ),
                 name="debt_state_dates_valid",
             ),
             models.CheckConstraint(
-                condition=models.Q(
-                    amount__gt=0, amount__lte=_MAX_FINANCIAL_AMOUNT
-                ),
+                condition=models.Q(amount__gt=0, amount__lte=_MAX_FINANCIAL_AMOUNT),
                 name="debt_amount_positive_finite",
             ),
         ]
 
     def clean(self):
         super().clean()
-        _validate_financial_times(self, ("created_at", "settled_at"))
+        validate_times(self, "created_at", "settled_at")

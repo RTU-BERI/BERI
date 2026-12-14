@@ -28,6 +28,4 @@ def validate_phone(value):
 def validate_status(value):
     """Require a supplied value without defining a business status vocabulary."""
     if not isinstance(value, str) or not value.strip():
-        raise ValidationError(
-            _("Provide a non-empty account status."), code="invalid_status"
-        )
+        raise ValidationError(_("Provide a non-empty account status."), code="invalid_status")

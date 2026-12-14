@@ -85,16 +85,9 @@ class Product(CatalogRecord):
         base_manager_name = "objects"
 
     def clean(self):
-        super().clean()
         using = _validation_database(self)
         stored = _stored_instance(self, using)
-        if (
-            stored is not None
-            and self.category_id != stored.category_id
-            and ProductAttributeValue._base_manager.using(using).filter(
-                product_id=self.pk
-            ).exists()
-        ):
+        if stored and self.category_id != stored.category_id and stored.attribute_values.using(using).exists():
             raise ValidationError({"category": "A product with values cannot change category."})
 
 
@@ -102,15 +95,9 @@ class CategoryAttribute(CatalogRecord):
     protected_fields = ("category",)
     id = models.BigAutoField(primary_key=True)
     category = models.ForeignKey(
-        ProductCategory,
-        on_delete=models.PROTECT,
-        related_name="category_attributes",
-    )
+        ProductCategory, on_delete=models.PROTECT, related_name="category_attributes")
     attribute_definition = models.ForeignKey(
-        AttributeDefinition,
-        on_delete=models.PROTECT,
-        related_name="category_attributes",
-    )
+        AttributeDefinition, on_delete=models.PROTECT, related_name="category_attributes")
     unit = models.CharField(max_length=50, null=True, blank=True)
     is_filterable = models.BooleanField()
 
@@ -125,16 +112,9 @@ class CategoryAttribute(CatalogRecord):
         ]
 
     def clean(self):
-        super().clean()
         using = _validation_database(self)
         stored = _stored_instance(self, using)
-        if (
-            stored is not None
-            and self.category_id != stored.category_id
-            and ProductAttributeValue._base_manager.using(using).filter(
-                category_attribute_id=self.pk
-            ).exists()
-        ):
+        if stored and self.category_id != stored.category_id and stored.product_values.using(using).exists():
             raise ValidationError({"category": "An assigned attribute cannot change category."})
 
 
@@ -143,10 +123,7 @@ class ProductAttributeValue(CatalogRecord):
     id = models.BigAutoField(primary_key=True)
     product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="attribute_values")
     category_attribute = models.ForeignKey(
-        CategoryAttribute,
-        on_delete=models.PROTECT,
-        related_name="product_values",
-    )
+        CategoryAttribute, on_delete=models.PROTECT, related_name="product_values")
     value_text = models.TextField(null=True, blank=True)
     value_number = models.DecimalField(max_digits=20, decimal_places=6, null=True, blank=True)
     value_boolean = models.BooleanField(null=True, blank=True)
@@ -161,21 +138,12 @@ class ProductAttributeValue(CatalogRecord):
             ),
             models.CheckConstraint(
                 condition=(
-                    models.Q(
-                        value_text__isnull=False,
-                        value_number__isnull=True,
-                        value_boolean__isnull=True,
-                    )
-                    | models.Q(
-                        value_text__isnull=True,
-                        value_number__isnull=False,
-                        value_boolean__isnull=True,
-                    )
-                    | models.Q(
-                        value_text__isnull=True,
-                        value_number__isnull=True,
-                        value_boolean__isnull=False,
-                    )
+                    models.Q(value_text__isnull=False, value_number__isnull=True,
+                             value_boolean__isnull=True)
+                    | models.Q(value_text__isnull=True, value_number__isnull=False,
+                               value_boolean__isnull=True)
+                    | models.Q(value_text__isnull=True, value_number__isnull=True,
+                               value_boolean__isnull=False)
                 ),
                 name="product_attribute_value_one_value",
             ),
@@ -184,14 +152,12 @@ class ProductAttributeValue(CatalogRecord):
     def _parents(self, using, *, lock=False):
         parents = []
         # All supported writes acquire Product before CategoryAttribute.
-        for name in ("product", "category_attribute"):
-            field = self._meta.get_field(name)
-            model = field.remote_field.model
-            queryset = model._base_manager.using(using)
+        for name, model in (("product", Product), ("category_attribute", CategoryAttribute)):
+            queryset = model.objects.using(using)
             if lock:
                 queryset = queryset.select_for_update()
             try:
-                parent = queryset.get(pk=getattr(self, field.attname))
+                parent = queryset.get(pk=getattr(self, name + "_id"))
             except (model.DoesNotExist, ValidationError, ValueError, TypeError):
                 raise ValidationError({name: "Choose an existing related object."}) from None
             parents.append(parent)
@@ -304,9 +270,7 @@ class ProductTariff(CatalogRecord):
         base_manager_name = "objects"
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(
-                    hourly_rate__gt=0, hourly_rate__lte=MAX_HOURLY_RATE
-                ),
+                condition=models.Q(hourly_rate__gt=0, hourly_rate__lte=MAX_HOURLY_RATE),
                 name="product_tariff_rate_positive_finite",
             ),
             *period_constraints("product", "product_tariff"),

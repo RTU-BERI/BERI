@@ -27,10 +27,7 @@ from .services import (
 )
 
 
-RETURN_PERMISSIONS = INSPECT_PERMISSIONS + (
-    "rentals.change_rental",
-    "inventory.change_productitem",
-)
+RETURN_PERMISSIONS = INSPECT_PERMISSIONS + ("rentals.change_rental", "inventory.change_productitem")
 RETURN_PROBLEM_PERMISSION = "rentals.add_inspectionproblem"
 
 

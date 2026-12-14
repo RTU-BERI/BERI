@@ -126,11 +126,10 @@ def _locked_booking(reservation_id, snapshot, expected_assignment_id, item_ids):
     reservation = Reservation.objects.select_for_update().get(pk=reservation_id)
     assignments = list(ReservationItemAssignment.objects.select_for_update()
                        .filter(reservation=reservation).order_by("sequence_no"))
-    histories_by_item = {
-        item_id: list(ProductItemLocationHistory.objects.select_for_update()
-                      .filter(product_item_id=item_id).order_by("valid_from", "pk"))
-        for item_id in sorted(item_ids)
-    }
+    histories_by_item = {pk: [] for pk in item_ids}
+    histories = ProductItemLocationHistory.objects.select_for_update().filter(product_item_id__in=item_ids)
+    for row in histories.order_by("product_item_id", "valid_from", "pk"):
+        histories_by_item[row.product_item_id].append(row)
     # Every potentially waiting row lock precedes the deadline decision.
     now = timezone.now()
     if (reservation.assigned_product_item_id != snapshot["assigned_product_item_id"]
@@ -146,21 +145,19 @@ def _locked_booking(reservation_id, snapshot, expected_assignment_id, item_ids):
             or [a.sequence_no for a in assignments] != list(range(1, len(assignments) + 1))
             or any(a.released_at is None for a in assignments[:-1])):
         raise ReservationConflict("История назначений не согласована с бронью.")
+    if Rental.objects.filter(product_item_id__in=item_ids, status=Rental.Status.ACTIVE).exists():
+        raise ReservationConflict("Экземпляр уже в аренде.")
     for item_id in item_ids:
         item = items.get(item_id)
         if (item is None or item.product_id != snapshot["assigned_product_item__product_id"]
-                or item.pickup_point_id != reservation.pickup_point_id
-                or Rental.objects.filter(product_item_id=item_id, status=Rental.Status.ACTIVE).exists()):
+                or item.pickup_point_id != reservation.pickup_point_id):
             raise ReservationConflict("Экземпляр изменился или не соответствует брони.")
         _location_state(item, histories_by_item[item_id], now)
     old = items[reservation.assigned_product_item_id]
     if old.status != ProductItem.Status.RESERVED:
         raise ReservationConflict("Текущий экземпляр не зарезервирован.")
-    open_rows = list(ReservationItemAssignment.objects.filter(
-        product_item_id=old.pk, released_at__isnull=True
-    ).values_list("pk", flat=True))
-    if open_rows != [current.pk]:
-        raise ReservationConflict("Открытое назначение экземпляра не согласовано.")
+    # UNIQUE(product_item) WHERE released_at IS NULL и проверка current выше
+    # уже гарантируют единственное открытое назначение.
     return reservation, current, old, items, now
 
 

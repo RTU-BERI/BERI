@@ -8,14 +8,16 @@ from rest_framework.viewsets import ReadOnlyModelViewSet
 from apps.accounts.permissions import ClientOwnedQuerysetMixin, IsClientOwner
 from .models import Debt, Payment, PaymentMethod
 from .serializers import DebtSerializer, DebtSettlementSerializer, SettlementPaymentSerializer, PaymentMethodSerializer
-from .services import PaymentServiceError, settle_debt
+from .services import PaymentServiceError, manage_payment_method, settle_debt
+
+
+def latest_payment_status():
+    attempts = Payment.objects.filter(rental_id=OuterRef("rental_id")).order_by("-created_at", "-pk")
+    return Subquery(attempts.values("status")[:1])
 
 
 class DebtViewSet(ClientOwnedQuerysetMixin, ReadOnlyModelViewSet):
-    queryset = Debt.objects.annotate(payment_status=Subquery(
-        Payment.objects.filter(rental_id=OuterRef("rental_id"))
-        .order_by("-created_at", "-pk").values("status")[:1],
-    )).order_by("-created_at", "pk")
+    queryset = Debt.objects.annotate(payment_status=latest_payment_status()).order_by("-created_at", "pk")
     serializer_class = DebtSerializer
     permission_classes = (IsClientOwner,)
     owner_lookup = "rental__reservation__customer_account_id"
@@ -38,10 +40,7 @@ class DebtViewSet(ClientOwnedQuerysetMixin, ReadOnlyModelViewSet):
         # paid debt together with its stale in-memory pending Payment.
         payment = get_object_or_404(
             Payment.objects.filter(rental__debt__in=self.get_queryset())
-            .select_related("rental__debt").annotate(latest_status=Subquery(
-                Payment.objects.filter(rental_id=OuterRef("rental_id"))
-                .order_by("-created_at", "-pk").values("status")[:1],
-            )), pk=payment.pk,
+            .select_related("rental__debt").annotate(latest_status=latest_payment_status()), pk=payment.pk,
         )
         current = payment.rental.debt
         current.payment_status = payment.latest_status
@@ -67,7 +66,6 @@ class PaymentMethodViewSet(ClientOwnedQuerysetMixin, ReadOnlyModelViewSet):
         return self._write(request, "deactivate", self.get_object().pk)
 
     def _write(self, request, action, method_id=None):
-        from .services import manage_payment_method
         if not isinstance(request.data, dict) or request.data:
             return Response({"detail": "Тело запроса должно быть пустым объектом."}, status=400)
         try:

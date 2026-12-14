@@ -1,5 +1,8 @@
 """Shared save and validation helpers for catalogue and inventory history."""
 
+from datetime import datetime
+
+from django.utils import timezone
 from django.contrib.postgres.constraints import ExclusionConstraint
 from django.contrib.postgres.fields import DateTimeRangeField, RangeBoundary, RangeOperators
 from django.core.exceptions import ValidationError
@@ -29,9 +32,7 @@ class ServiceRecord(models.Model):
 
 
 def _validation_database(instance):
-    return instance._state.db or router.db_for_write(
-        type(instance), instance=instance
-    )
+    return instance._state.db or router.db_for_write(type(instance), instance=instance)
 
 
 def _save_options(instance, args, kwargs):
@@ -45,12 +46,7 @@ def _save_options(instance, args, kwargs):
             using=options.get("using"),
             update_fields=options.get("update_fields"),
         )
-        options.update(
-            zip(
-                ("force_insert", "force_update", "using", "update_fields"),
-                values,
-            )
-        )
+        options.update(zip(("force_insert", "force_update", "using", "update_fields"), values))
     using = options.get("using") or _validation_database(instance)
     options["using"] = using
     if options.get("update_fields") is not None:
@@ -74,6 +70,7 @@ def _full_clean_using(instance, using):
         instance.full_clean()
     finally:
         instance._state.db = previous_database
+
 
 def period_constraints(owner, prefix):
     """Один полуоткрытый интервал [valid_from, valid_to) на момент времени."""
@@ -116,3 +113,13 @@ def validate_period(instance, immutable, extra_fields=()):
     if errors:
         raise ValidationError(errors)
     return stored
+
+
+def validate_times(instance, *names):
+    errors = {}
+    for name in names:
+        value = getattr(instance, name)
+        if value is not None and (not isinstance(value, datetime) or timezone.is_naive(value)):
+            errors[name] = "Use a timezone-aware timestamp."
+    if errors:
+        raise ValidationError(errors)

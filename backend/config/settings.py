@@ -37,17 +37,15 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
-
     "rest_framework",
-
-    "apps.accounts.apps.AccountsConfig",
-    "apps.catalog.apps.CatalogConfig",
-    "apps.pickup_points.apps.PickupPointsConfig",
-    "apps.inventory.apps.InventoryConfig",
-    "apps.reservations.apps.ReservationsConfig",
-    "apps.rentals.apps.RentalsConfig",
-    "apps.payments.apps.PaymentsConfig",
-    "apps.notifications.apps.NotificationsConfig",
+    "apps.accounts",
+    "apps.catalog",
+    "apps.pickup_points",
+    "apps.inventory",
+    "apps.reservations",
+    "apps.rentals",
+    "apps.payments",
+    "apps.notifications",
 ]
 
 AUTH_USER_MODEL = 'accounts.Account'
@@ -114,11 +112,8 @@ AUTH_PASSWORD_VALIDATORS = [
 
 
 LANGUAGE_CODE = 'en-us'
-
 TIME_ZONE = 'UTC'
-
 USE_I18N = True
-
 USE_TZ = True
 
 

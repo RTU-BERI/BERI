@@ -1,6 +1,6 @@
 """Расчёт стоимости по сохранённой ставке без Django и обращения к БД."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Context, Decimal, ROUND_HALF_UP, localcontext
 
 
@@ -38,12 +38,8 @@ def calculate_rental_cost(
     ):
         raise ValueError("Hourly rate must be a finite positive Decimal within the limit.")
 
-    duration = ended_utc - started_utc
-    # total_seconds() вернул бы float и мог потерять микросекунды длинной аренды.
-    microseconds = (
-        (duration.days * 86_400 + duration.seconds) * 1_000_000
-        + duration.microseconds
-    )
+    # Целочисленное деление на одну микросекунду не теряет точность.
+    microseconds = (ended_utc - started_utc) // timedelta(microseconds=1)
     # 40 знаков покрывают произведение ставки NUMERIC(12,2) на весь диапазон datetime.
     with localcontext(Context(prec=40, rounding=ROUND_HALF_UP)):
         if hourly_rate != hourly_rate.quantize(CENT):

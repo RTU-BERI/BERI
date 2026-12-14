@@ -1,5 +1,6 @@
 """Managers for the phone-based Account model."""
 
+from asgiref.sync import sync_to_async
 from django.contrib.auth.base_user import BaseUserManager
 from django.core.exceptions import ValidationError
 from django.db import models
@@ -37,9 +38,7 @@ class AccountManager(BaseUserManager):
             raise ValueError("create_user cannot grant staff or superuser access.")
         extra_fields.setdefault("is_staff", False)
         extra_fields.setdefault("is_superuser", False)
-        return self._create_user(
-            phone, password, account_type, status, **extra_fields
-        )
+        return self._create_user(phone, password, account_type, status, **extra_fields)
 
     def create_superuser(self, phone=None, password=None, *, account_type=None, status=None, **extra_fields):
         """Create a Django administrator without a third account category."""
@@ -51,9 +50,7 @@ class AccountManager(BaseUserManager):
             raise ValueError("A superuser must have is_staff=True.")
         if extra_fields["is_superuser"] is not True:
             raise ValueError("A superuser must have is_superuser=True.")
-        return self._create_user(
-            phone, password, account_type, status, **extra_fields
-        )
+        return self._create_user(phone, password, account_type, status, **extra_fields)
 
     def get_by_natural_key(self, username):
         try:
@@ -62,12 +59,7 @@ class AccountManager(BaseUserManager):
             raise self.model.DoesNotExist("Invalid phone identifier.") from None
         return self.get(**{self.model.USERNAME_FIELD: phone})
 
-    async def aget_by_natural_key(self, username):
-        try:
-            phone = normalize_phone(username)
-        except ValidationError:
-            raise self.model.DoesNotExist("Invalid phone identifier.") from None
-        return await self.aget(**{self.model.USERNAME_FIELD: phone})
+    aget_by_natural_key = sync_to_async(get_by_natural_key)
 
 
 class EmployeeManager(models.Manager.from_queryset(ValidatedQuerySet)):

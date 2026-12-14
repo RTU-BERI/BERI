@@ -17,8 +17,8 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt, ensure_csrf_cookie
 from django.views.decorators.debug import sensitive_variables
 from rest_framework import serializers
-from rest_framework.authentication import CSRFCheck, SessionAuthentication
-from rest_framework.exceptions import APIException, MethodNotAllowed, ParseError, UnsupportedMediaType, ValidationError
+from rest_framework.authentication import SessionAuthentication
+from rest_framework.exceptions import APIException, PermissionDenied, MethodNotAllowed, ParseError, UnsupportedMediaType, ValidationError
 from rest_framework.parsers import JSONParser
 from rest_framework.permissions import AllowAny
 from rest_framework.renderers import JSONRenderer
@@ -54,11 +54,9 @@ def demo_available(request):
 
 
 class ContractError(APIException):
-    def __init__(self, code, message, status=400, fields=None, retry_after=None):
+    def __init__(self, code, message, status=400, retry_after=None):
         self.status_code = status
         self.payload = {"error": {"code": code, "message": message}}
-        if fields:
-            self.payload["error"]["fields"] = fields
         self.retry_after = retry_after
         super().__init__(message, code)
 
@@ -149,11 +147,10 @@ class AuthAPIView(APIView):
         accepts_post = request.method == "POST" and "post" in self.http_method_names
         if accepts_post:
             # DRF SessionAuthentication alone skips CSRF for anonymous callers.
-            check = CSRFCheck(lambda req: None)
-            check.process_request(request._request)
-            reason = check.process_view(request._request, lambda req: None, (), {})
-            if reason:
-                raise ContractError("csrf_failed", "Обновите страницу и повторите запрос.", 403)
+            try:
+                SessionAuthentication().enforce_csrf(request)
+            except PermissionDenied:
+                raise ContractError("csrf_failed", "Обновите страницу и повторите запрос.", 403) from None
             if self.rate_kind:
                 limit, window = (10, 60) if self.rate_kind == "login" else (3, 3600)
                 rate_limit(request, self.rate_kind + "_ip", limit, window)

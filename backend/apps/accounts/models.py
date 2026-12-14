@@ -10,12 +10,7 @@ from django.db import models, router, transaction
 from django.utils.translation import gettext_lazy as _
 
 from .managers import AccountManager, EmployeeManager
-from .validators import (
-    PHONE_PATTERN,
-    normalize_phone,
-    validate_phone,
-    validate_status,
-)
+from .validators import (PHONE_PATTERN, normalize_phone, validate_phone, validate_status)
 
 
 class Account(AbstractBaseUser, PermissionsMixin):
@@ -94,15 +89,9 @@ class Account(AbstractBaseUser, PermissionsMixin):
 class Employee(models.Model):
     id = models.BigAutoField(primary_key=True)
     account = models.OneToOneField(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.PROTECT,
-        related_name="employee",
-    )
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="employee")
     pickup_point = models.ForeignKey(
-        "pickup_points.PickupPoint",
-        on_delete=models.PROTECT,
-        related_name="employees",
-    )
+        "pickup_points.PickupPoint", on_delete=models.PROTECT, related_name="employees")
 
     objects = EmployeeManager()
 
